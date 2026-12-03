@@ -509,6 +509,32 @@
       margin-bottom: 8px;
     }
 
+    /* ステージ別ランキング切替タブ */
+    .rank-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
+
+    .rank-tab {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: var(--text-sub);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .rank-tab.active {
+      background: var(--accent-cyan);
+      color: #0f172a;
+      border-color: var(--accent-cyan);
+    }
+
     /* ステージ作成エディター */
     .editor-toolbar {
       display: flex;
@@ -886,11 +912,12 @@
   <!-- ランキング画面 -->
   <section id="screenRanking" class="screen">
     <div class="card">
-      <h2 style="margin:0 0 12px; text-align:center;">🏆 コマンドミッション ランキング</h2>
+      <h2 style="margin:0 0 10px; text-align:center;">🏆 コマンドミッション ランキング</h2>
+      <div class="rank-tabs" id="rankTabs"></div>
       <div class="status-msg" id="rankStatus">読み込み中...</div>
       <ul class="rank-list" id="rankList"></ul>
       <div class="action-row" style="margin-top:16px;">
-        <button class="icon-btn" onclick="openRanking()">🔄 更新</button>
+        <button class="icon-btn" onclick="openRanking(currentRankFilter)">🔄 更新</button>
         <button class="primary-btn" onclick="showScreen('screenTitle')">🏠 ステージ一覧へ</button>
       </div>
     </div>
@@ -2092,8 +2119,33 @@
     }
 
     // =========================================
-    // ランキング登録・表示
+    // ランキング登録・表示（総合＆ステージ別）
     // =========================================
+    let cachedRankingAll = [];
+    let cachedRankingIsCloud = false;
+    let currentRankFilter = 'ALL'; // 'ALL' または 'ステージ1' など
+
+    function extractStageKey(stageLabel) {
+      const m = String(stageLabel || '').match(/^ステージ\s*\d+/);
+      return m ? m[0].replace(/\s+/g, '') : String(stageLabel || '');
+    }
+
+    function renderRankTabs() {
+      const box = document.getElementById('rankTabs');
+      const items = [{ key: 'ALL', label: '🏆 総合' }].concat(
+        stages.map(st => ({ key: `ステージ${st.id}`, label: `ステージ${st.id}` }))
+      );
+      box.innerHTML = items.map(it =>
+        `<button class="rank-tab ${currentRankFilter === it.key ? 'active' : ''}" onclick="selectRankFilter('${it.key}')">${it.label}</button>`
+      ).join('');
+    }
+
+    function selectRankFilter(filterKey) {
+      currentRankFilter = filterKey;
+      renderRankTabs();
+      renderRanking(cachedRankingAll, cachedRankingIsCloud);
+    }
+
     function submitClearScore() {
       if (!lastClearResult) return;
       const name = document.getElementById('playerName').value.trim() || 'うちゅうエンジニア';
@@ -2110,6 +2162,7 @@
         steps: lastClearResult.steps,
         stars: lastClearResult.stars
       };
+      const targetFilter = extractStageKey(payload.stageLabel) || 'ALL';
 
       const saveLocalRank = (noteText) => {
         const key = 'moon_cmd_rank';
@@ -2121,10 +2174,12 @@
           steps: payload.steps,
           stars: '★'.repeat(payload.stars)
         });
-        list.sort((a, b) => b.score - a.score);
-        localStorage.setItem(key, JSON.stringify(list.slice(0, 10)));
+        list.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.steps - b.steps));
+        localStorage.setItem(key, JSON.stringify(list.slice(0, 100)));
         status.textContent = noteText;
-        renderRanking(list.slice(0, 10), false);
+        currentRankFilter = targetFilter;
+        renderRankTabs();
+        renderRanking(list.slice(0, 100), false);
         setTimeout(() => showScreen('screenRanking'), 450);
       };
 
@@ -2132,6 +2187,8 @@
         google.script.run
           .withSuccessHandler(function(ranking) {
             status.textContent = '✅ スプレッドシートに登録しました！';
+            currentRankFilter = targetFilter;
+            renderRankTabs();
             renderRanking(ranking, true);
             setTimeout(() => showScreen('screenRanking'), 500);
           })
@@ -2146,6 +2203,8 @@
             if (data && data.ok) {
               status.textContent = '✅ スプレッドシート（全員共通）に登録しました！';
               localStorage.setItem('moon_cmd_rank', JSON.stringify(data.ranking || []));
+              currentRankFilter = targetFilter;
+              renderRankTabs();
               renderRanking(data.ranking || [], true);
               setTimeout(() => showScreen('screenRanking'), 500);
             } else {
@@ -2161,7 +2220,9 @@
       }
     }
 
-    function openRanking() {
+    function openRanking(filterKey = 'ALL') {
+      currentRankFilter = filterKey || 'ALL';
+      renderRankTabs();
       showScreen('screenRanking');
       document.getElementById('rankStatus').textContent = '📡 読み込み中...';
       document.getElementById('rankList').innerHTML = '';
@@ -2194,25 +2255,45 @@
     }
 
     function renderRanking(list, isCloud = false) {
+      cachedRankingAll = Array.isArray(list) ? list : [];
+      cachedRankingIsCloud = isCloud;
+      renderRankTabs();
+
       const status = document.getElementById('rankStatus');
       const ul = document.getElementById('rankList');
-      if (!list || list.length === 0) {
-        status.textContent = 'まだクリア記録がありません。最初の1位をめざそう！';
+
+      let filtered = cachedRankingAll;
+      if (currentRankFilter !== 'ALL') {
+        filtered = cachedRankingAll.filter(item => extractStageKey(item.stageLabel) === currentRankFilter);
+      }
+      filtered = filtered.slice().sort((a, b) => (b.score !== a.score ? b.score - a.score : a.steps - b.steps)).slice(0, 10);
+
+      if (filtered.length === 0) {
+        status.textContent = currentRankFilter === 'ALL'
+          ? 'まだクリア記録がありません。最初の1位をめざそう！'
+          : `${currentRankFilter} の記録はまだありません。最初の1位をめざそう！`;
         ul.innerHTML = '';
         return;
       }
-      status.textContent = isCloud
-        ? '☁️ スプレッドシート連動（みんな共通ランキング）'
+
+      const modeBadge = isCloud
+        ? '☁️ スプレッドシート連動（みんな共通）'
         : '📱 この端末のランキング（オフライン対応）';
+      const scopeLabel = currentRankFilter === 'ALL' ? '総合トップ10' : `${currentRankFilter} トップ10`;
+      status.textContent = `${scopeLabel} ／ ${modeBadge}`;
+
       const medals = ['🥇', '🥈', '🥉'];
-      ul.innerHTML = list.map((item, idx) => {
+      ul.innerHTML = filtered.map((item, idx) => {
         const cls = idx === 0 ? 'top1' : idx === 1 ? 'top2' : idx === 2 ? 'top3' : '';
+        const subText = currentRankFilter === 'ALL'
+          ? `${escapeHtml(item.stageLabel)}（${item.steps}命令 / ${item.stars}）`
+          : `使った命令：${item.steps}個 ／ 評価：${item.stars}`;
         return `
           <li class="rank-item ${cls}">
             <div>
               <span>${medals[idx] || (idx + 1) + '位'}</span>
               <span style="margin-left:6px;">${escapeHtml(item.name)}</span>
-              <div style="font-size:0.74rem; color:#94a3b8; margin-top:2px;">${escapeHtml(item.stageLabel)}（${item.steps}命令 / ${item.stars}）</div>
+              <div style="font-size:0.74rem; color:#94a3b8; margin-top:2px;">${subText}</div>
             </div>
             <div style="color:#fbbf24; font-size:1.05rem;">${item.score} pt</div>
           </li>

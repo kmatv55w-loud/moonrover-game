@@ -3,7 +3,7 @@
  * - オンライン時：最新版を取得してキャッシュを更新
  * - オフライン時：キャッシュから即座に起動
  */
-const CACHE_NAME = 'moon-command-pwa-v4';
+const CACHE_NAME = 'moon-command-pwa-v5';
 const ASSETS = [
   './',
   './index.html',
