@@ -1,0 +1,25 @@
+{
+  "name": "月面ローバー コマンド送信ミッション",
+  "short_name": "月面コマンド",
+  "description": "地球の管制官になって月面探査機にプログラムを送信しよう！オフライン対応",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1021",
+  "theme_color": "#0b1021",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

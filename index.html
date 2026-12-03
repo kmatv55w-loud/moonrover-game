@@ -1,0 +1,2153 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>月面ローバー コマンド送信ミッション</title>
+  <!-- PWA / iPadホーム画面追加用設定 -->
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#0b1021">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="月面コマンド">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <style>
+    :root {
+      --bg-deep: #0b1021;
+      --bg-panel: #151d36;
+      --accent-cyan: #38bdf8;
+      --accent-gold: #fbbf24;
+      --accent-green: #34d399;
+      --accent-red: #f87171;
+      --accent-purple: #a78bfa;
+      --text-main: #f8fafc;
+      --text-sub: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Yu Gothic", sans-serif;
+      background: radial-gradient(circle at top, #1e293b 0%, var(--bg-deep) 70%);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow-x: hidden;
+    }
+
+    .topbar {
+      width: 100%;
+      max-width: 920px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 16px;
+    }
+
+    .brand {
+      font-weight: 800;
+      font-size: 1rem;
+      color: var(--accent-cyan);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: var(--text-main);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.84rem;
+      cursor: pointer;
+      font-weight: 700;
+    }
+
+    .icon-btn:active { transform: scale(0.95); }
+
+    .screen {
+      display: none;
+      width: 100%;
+      max-width: 560px;
+      padding: 6px 14px 24px;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .screen.active { display: flex; }
+
+    /* タイトル・ステージ選択 */
+    .card {
+      width: 100%;
+      background: rgba(21, 29, 54, 0.92);
+      border: 2px solid rgba(56, 189, 248, 0.35);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.45rem;
+      line-height: 1.3;
+      text-align: center;
+    }
+
+    .subtitle {
+      margin: 0 0 14px;
+      font-size: 0.88rem;
+      color: var(--text-sub);
+      text-align: center;
+      line-height: 1.5;
+    }
+
+    .info-box {
+      background: rgba(15, 23, 42, 0.8);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 0.85rem;
+      line-height: 1.6;
+      margin-bottom: 14px;
+      border-left: 4px solid var(--accent-gold);
+    }
+
+    .stage-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .stage-btn {
+      width: 100%;
+      background: linear-gradient(135deg, #1e293b, #0f172a);
+      border: 2px solid rgba(56, 189, 248, 0.35);
+      border-radius: 14px;
+      padding: 12px 14px;
+      color: #fff;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      text-align: left;
+      transition: transform 0.08s, border-color 0.15s;
+    }
+
+    .stage-btn:hover { border-color: var(--accent-cyan); }
+    .stage-btn:active { transform: scale(0.98); }
+
+    .stage-name { font-size: 1rem; font-weight: 800; display: block; }
+    .stage-meta { font-size: 0.78rem; color: var(--text-sub); margin-top: 2px; display: block; }
+    .stage-diff {
+      background: rgba(251, 191, 36, 0.16);
+      color: var(--accent-gold);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    /* ゲーム画面 */
+    .stage-header {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--bg-panel);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 8px 12px;
+      margin-bottom: 8px;
+    }
+
+    .stage-header-title {
+      font-weight: 800;
+      font-size: 0.95rem;
+    }
+
+    .stage-header-par {
+      font-size: 0.8rem;
+      color: var(--accent-gold);
+      font-weight: 700;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 440px;
+      aspect-ratio: 1 / 1;
+      background: #050814;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .overlay-msg {
+      position: absolute;
+      inset: 0;
+      background: rgba(11, 16, 33, 0.76);
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 16px;
+    }
+
+    .overlay-msg.show { display: flex; }
+
+    .overlay-title {
+      font-size: 1.4rem;
+      font-weight: 900;
+      margin-bottom: 8px;
+    }
+
+    .overlay-sub {
+      font-size: 0.9rem;
+      color: var(--text-sub);
+      margin-bottom: 14px;
+      line-height: 1.5;
+    }
+
+    /* プログラム（命令列）パネル */
+    .program-panel {
+      width: 100%;
+      background: var(--bg-panel);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-top: 8px;
+    }
+
+    .program-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--text-sub);
+      margin-bottom: 6px;
+    }
+
+    .program-slots {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      min-height: 36px;
+      align-items: center;
+    }
+
+    .cmd-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 9px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 800;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.1s, box-shadow 0.1s;
+    }
+
+    .cmd-chip.F { background: rgba(56, 189, 248, 0.22); border-color: #38bdf8; color: #e0f2fe; }
+    .cmd-chip.J { background: rgba(244, 114, 182, 0.22); border-color: #f472b6; color: #fce7f3; }
+    .cmd-chip.L { background: rgba(167, 139, 250, 0.22); border-color: #a78bfa; color: #ede9fe; }
+    .cmd-chip.R { background: rgba(251, 191, 36, 0.22); border-color: #fbbf24; color: #fef3c7; }
+
+    .cmd-chip.running {
+      transform: scale(1.12);
+      box-shadow: 0 0 14px #34d399;
+      background: #10b981 !important;
+      color: #052e16 !important;
+      border-color: #6ee7b7 !important;
+    }
+
+    .cmd-chip.done {
+      opacity: 0.45;
+    }
+
+    /* コマンド入力ボタン（2×2で押しやすく） */
+    .cmd-pad {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .pad-btn {
+      border: none;
+      border-radius: 14px;
+      padding: 12px 6px;
+      font-size: 0.95rem;
+      font-weight: 900;
+      color: #0f172a;
+      cursor: pointer;
+      box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+      transition: transform 0.06s;
+    }
+
+    .pad-btn:active { transform: translateY(3px); }
+    .pad-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .pad-btn.fwd { background: linear-gradient(135deg, #38bdf8, #60a5fa); }
+    .pad-btn.jump { background: linear-gradient(135deg, #f9a8d4, #f472b6); }
+    .pad-btn.left { background: linear-gradient(135deg, #c4b5fd, #a78bfa); }
+    .pad-btn.right { background: linear-gradient(135deg, #fde68a, #fbbf24); }
+
+    .exec-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: auto auto 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .sub-btn {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      border-radius: 12px;
+      padding: 12px 12px;
+      font-size: 0.85rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .sub-btn:disabled { opacity: 0.4; }
+
+    .send-btn {
+      background: linear-gradient(135deg, #34d399, #059669);
+      border: none;
+      color: #fff;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 1rem;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #047857;
+    }
+
+    .send-btn:active { transform: translateY(2px); }
+    .send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* リザルト・ランキング */
+    .stars-big {
+      font-size: 2.2rem;
+      letter-spacing: 6px;
+      color: var(--accent-gold);
+      margin: 4px 0;
+    }
+
+    .score-big {
+      font-size: 2.2rem;
+      font-weight: 900;
+      color: var(--accent-cyan);
+      margin: 2px 0 8px;
+    }
+
+    .trivia-box {
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.4);
+      border-radius: 12px;
+      padding: 11px 12px;
+      font-size: 0.84rem;
+      text-align: left;
+      line-height: 1.55;
+      margin: 12px 0 14px;
+    }
+
+    .save-form {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .save-form input {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      background: #0f172a;
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .primary-btn {
+      background: linear-gradient(135deg, #38bdf8, #2563eb);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .primary-btn:disabled { opacity: 0.5; }
+
+    .action-row {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+
+    .rank-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .rank-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.78);
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+
+    .rank-item.top1 { border: 1px solid #fbbf24; background: rgba(251, 191, 36, 0.14); }
+    .rank-item.top2 { border: 1px solid #cbd5e1; background: rgba(203, 213, 225, 0.1); }
+    .rank-item.top3 { border: 1px solid #d97706; background: rgba(217, 119, 6, 0.1); }
+
+    .status-msg {
+      font-size: 0.84rem;
+      color: var(--accent-cyan);
+      min-height: 1.2em;
+      text-align: center;
+      margin-bottom: 8px;
+    }
+
+    /* ステージ作成エディター */
+    .editor-toolbar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .editor-select, .editor-input {
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: #0f172a;
+      color: #fff;
+      font-size: 0.86rem;
+      font-weight: 700;
+    }
+
+    .palette-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .pal-btn {
+      background: rgba(15, 23, 42, 0.9);
+      border: 2px solid rgba(255, 255, 255, 0.16);
+      color: #fff;
+      border-radius: 10px;
+      padding: 8px 4px;
+      font-size: 0.82rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .pal-btn.active {
+      border-color: var(--accent-cyan);
+      background: rgba(56, 189, 248, 0.22);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+    }
+
+    .editor-grid {
+      display: grid;
+      gap: 3px;
+      background: #090d16;
+      padding: 8px;
+      border-radius: 14px;
+      border: 2px solid rgba(56, 189, 248, 0.35);
+      margin: 0 auto 10px;
+      width: 100%;
+      max-width: 420px;
+      aspect-ratio: 1 / 1;
+    }
+
+    .ed-cell {
+      background: #1e293b;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.35rem;
+      cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: transform 0.06s, background 0.1s;
+    }
+
+    .ed-cell:active { transform: scale(0.92); }
+    .ed-cell.S { background: rgba(56, 189, 248, 0.28); border-color: #38bdf8; }
+    .ed-cell.G { background: rgba(52, 211, 153, 0.28); border-color: #34d399; }
+    .ed-cell.R { background: #334155; }
+    .ed-cell.C { background: #020617; border-color: #475569; }
+    .ed-cell.E { background: rgba(251, 191, 36, 0.2); border-color: #fbbf24; }
+
+    .editor-form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .editor-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 0.76rem;
+      color: var(--text-sub);
+    }
+
+    .editor-field.full { grid-column: 1 / -1; }
+
+    .dir-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .dir-btn {
+      background: #0f172a;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      border-radius: 8px;
+      padding: 6px 2px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .dir-btn.active {
+      background: var(--accent-cyan);
+      color: #0f172a;
+      border-color: var(--accent-cyan);
+    }
+
+    .danger-btn {
+      background: rgba(248, 113, 113, 0.18);
+      border: 1px solid rgba(248, 113, 113, 0.5);
+      color: #fca5a5;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.85rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    /* 横画面・タブレット横向き用レイアウト */
+    .game-layout, .editor-layout {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .game-left, .game-right, .editor-left, .editor-right {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    @media (min-width: 760px) and (orientation: landscape), (min-width: 900px) {
+      .topbar { max-width: 1040px; padding: 8px 20px; }
+      .screen.wide-screen { max-width: 1020px; padding: 4px 20px 16px; }
+
+      .game-layout {
+        display: grid;
+        grid-template-columns: minmax(320px, 460px) 1fr;
+        gap: 18px;
+        align-items: start;
+      }
+
+      .game-left .canvas-wrap {
+        max-width: min(460px, calc(100vh - 140px));
+      }
+
+      .game-right .program-panel {
+        margin-top: 0;
+      }
+
+      .game-right .program-slots {
+        max-height: calc(100vh - 320px);
+        min-height: 96px;
+        overflow-y: auto;
+        align-content: flex-start;
+      }
+
+      .editor-layout {
+        display: grid;
+        grid-template-columns: minmax(300px, 430px) 1fr;
+        gap: 18px;
+        align-items: start;
+      }
+
+      .editor-left .editor-grid {
+        max-width: min(420px, calc(100vh - 180px));
+        margin-bottom: 0;
+      }
+
+      .editor-right {
+        align-items: stretch;
+      }
+    }
+
+    /* パスコード入力モーダル */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 20, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 16px;
+    }
+
+    .modal-backdrop.show { display: flex; }
+
+    .pass-card {
+      width: 100%;
+      max-width: 320px;
+      background: var(--bg-panel);
+      border: 2px solid rgba(56, 189, 248, 0.5);
+      border-radius: 20px;
+      padding: 20px 18px;
+      text-align: center;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+    }
+
+    .pass-dots {
+      font-size: 1.6rem;
+      letter-spacing: 10px;
+      color: var(--accent-cyan);
+      background: #0f172a;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      padding: 10px 8px;
+      margin: 10px 0 6px;
+      min-height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .pass-error {
+      color: var(--accent-red);
+      font-size: 0.82rem;
+      min-height: 1.2em;
+      margin-bottom: 8px;
+      font-weight: 700;
+    }
+
+    .numpad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .num-btn {
+      background: #1e293b;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      border-radius: 12px;
+      padding: 14px 0;
+      font-size: 1.2rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .num-btn:active { background: var(--accent-cyan); color: #0f172a; transform: scale(0.95); }
+    .num-btn.sub { font-size: 0.9rem; background: rgba(255, 255, 255, 0.08); }
+  </style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="brand">🛰️ 月面コマンド送信ミッション</div>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnSound" onclick="toggleSound()">🔊 音ON</button>
+      <button class="icon-btn" onclick="openEditor()">🛠️ ステージ作成</button>
+      <button class="icon-btn" onclick="openRanking()">🏆 ランキング</button>
+    </div>
+  </div>
+
+  <!-- タイトル・ステージ選択画面 -->
+  <section id="screenTitle" class="screen active">
+    <div class="card">
+      <div style="text-align:center;">
+        <span class="badge">📡 本物の月面探査機のプログラミングを体験！</span>
+      </div>
+      <h1>命令を送って氷を探せ！<br>月面ローバー送信ミッション</h1>
+      <p class="subtitle">
+        地球の管制官になって、探査機にプログラム（命令）を送ろう！<br>
+        少ない命令で💎月の氷にたどりつけたら高スコア！
+      </p>
+
+      <div class="info-box">
+        <strong>💡 あそびかた</strong><br>
+        ① <strong>⬆️すすむ / 🦘ジャンプ / ↩️ひだり / ↪️みぎ</strong> を順番にならべる<br>
+        ② <strong>🦘ジャンプ</strong>は月の弱い重力を活かして、岩🪨や穴🕳️を<strong>2マス先へ飛びこえる！</strong><br>
+        ③ マップにある<strong>✨結晶をぜんぶ回収</strong>するとゴールの🔒カギが開くよ！
+      </div>
+
+      <div class="status-msg" id="stageLoadMsg"></div>
+      <div class="stage-list" id="stageList"></div>
+    </div>
+  </section>
+
+  <!-- ゲーム画面（縦・横レスポンシブ） -->
+  <section id="screenGame" class="screen wide-screen">
+    <div class="game-layout">
+      <div class="game-left">
+        <div class="stage-header">
+          <div>
+            <div class="stage-header-title" id="hdrStageTitle">ステージ1</div>
+            <div style="font-size:0.78rem; color:var(--accent-cyan); font-weight:700;" id="hdrGemStatus"></div>
+          </div>
+          <div class="stage-header-par" id="hdrStagePar">目標：4コマンド以内</div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="mapCanvas" width="480" height="480"></canvas>
+          <div class="overlay-msg" id="mapOverlay">
+            <div class="overlay-title" id="ovTitle">📡 地球から電波送信中...</div>
+            <div class="overlay-sub" id="ovSub">38万km先の月面探査機にプログラムを送っています</div>
+            <button class="primary-btn" id="ovBtn" style="display:none;" onclick="closeOverlayAndRetry()">🔧 プログラムを直す</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="game-right">
+        <div class="program-panel">
+          <div class="program-head">
+            <span>📝 探査機に送るプログラム（タップで削除）</span>
+            <span>命令数：<strong id="cmdCount">0</strong> / 50</span>
+          </div>
+          <div class="program-slots" id="programSlots">
+            <span style="color:#64748b; font-size:0.8rem;">下のボタンで命令を追加しよう！</span>
+          </div>
+        </div>
+
+        <div class="cmd-pad">
+          <button class="pad-btn fwd" id="padF" onclick="addCmd('F')">⬆️ まえにすすむ</button>
+          <button class="pad-btn jump" id="padJ" onclick="addCmd('J')">🦘 ジャンプ (2マス)</button>
+          <button class="pad-btn left" id="padL" onclick="addCmd('L')">↩️ ひだりをむく</button>
+          <button class="pad-btn right" id="padR" onclick="addCmd('R')">↪️ みぎをむく</button>
+        </div>
+
+        <div class="exec-row">
+          <button class="sub-btn" id="btnUndo" onclick="undoCmd()">⌫ 1つ消す</button>
+          <button class="sub-btn" id="btnClear" onclick="clearCmds()">🗑️ 全消し</button>
+          <button class="send-btn" id="btnSend" onclick="sendProgram()">📡 月へ送信して実行！</button>
+        </div>
+
+        <div class="action-row" style="margin-top:10px;">
+          <button class="icon-btn" onclick="backToStages()">🗺️ ステージ選択へ</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- クリア画面 -->
+  <section id="screenResult" class="screen">
+    <div class="card" style="text-align:center;">
+      <span class="badge">🎉 ミッションクリア！</span>
+      <h2 id="resStageName" style="margin:4px 0;">ステージ1 クリア！</h2>
+      <div class="stars-big" id="resStars">★★★</div>
+      <div class="score-big"><span id="resScore">0</span> pt</div>
+      <div style="font-size:0.88rem; color:var(--text-sub);" id="resBreakdown"></div>
+
+      <div class="trivia-box">
+        <strong>🛰️ 制御プログラムのひみつ</strong><br>
+        実際の月面探査機も、地球から「まえに進む」「カメラで撮る」といった命令のセット（コマンド）を送って動かします。少ない命令でムダなく動かせると、大切なバッテリーを長持ちさせられるよ！
+      </div>
+
+      <div class="status-msg" id="saveStatus"></div>
+      <div class="save-form">
+        <input type="text" id="playerName" maxlength="12" placeholder="ニックネーム（ひらがなOK）">
+        <button class="primary-btn" id="btnSave" onclick="submitClearScore()">ランキング登録</button>
+      </div>
+
+      <div class="action-row">
+        <button class="primary-btn" id="btnNextStage" onclick="goNextStage()">➡️ つぎのステージへ</button>
+        <button class="icon-btn" style="padding:10px 14px;" onclick="replayStage()">🔄 もっと少ない命令に挑戦</button>
+        <button class="icon-btn" style="padding:10px 14px;" onclick="showScreen('screenTitle')">🗺️ ステージ一覧</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ランキング画面 -->
+  <section id="screenRanking" class="screen">
+    <div class="card">
+      <h2 style="margin:0 0 12px; text-align:center;">🏆 コマンドミッション ランキング</h2>
+      <div class="status-msg" id="rankStatus">読み込み中...</div>
+      <ul class="rank-list" id="rankList"></ul>
+      <div class="action-row" style="margin-top:16px;">
+        <button class="icon-btn" onclick="openRanking()">🔄 更新</button>
+        <button class="primary-btn" onclick="showScreen('screenTitle')">🏠 ステージ一覧へ</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ステージ作成エディター画面（縦・横レスポンシブ） -->
+  <section id="screenEditor" class="screen wide-screen">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+        <h2 style="margin:0; font-size:1.15rem;">🛠️ ステージ作成エディター</h2>
+        <div style="display:flex; gap:6px;">
+          <button class="icon-btn" onclick="lockAndCloseEditor()">🔒 ロックしてとじる</button>
+          <button class="icon-btn" onclick="showScreen('screenTitle')">✕ とじる</button>
+        </div>
+      </div>
+
+      <div class="editor-layout">
+        <div class="editor-left">
+          <div class="editor-toolbar" style="width:100%;">
+            <select id="edLoadSelect" class="editor-select" style="flex:1;" onchange="onSelectEditStage()">
+              <option value="new">＋ 新しいステージをつくる</option>
+            </select>
+            <select id="edSizeSelect" class="editor-select" onchange="changeEditorSize()">
+              <option value="5">5×5マス</option>
+              <option value="6">6×6マス</option>
+              <option value="7">7×7マス</option>
+              <option value="8">8×8マス</option>
+              <option value="9">9×9マス</option>
+              <option value="10">10×10マス</option>
+            </select>
+          </div>
+          <div class="editor-grid" id="edGrid"></div>
+        </div>
+
+        <div class="editor-right">
+          <div class="palette-row" id="edPalette">
+            <button class="pal-btn active" data-tile="R" onclick="selectTile('R')">🪨 岩</button>
+            <button class="pal-btn" data-tile="C" onclick="selectTile('C')">🕳️ 穴</button>
+            <button class="pal-btn" data-tile="E" onclick="selectTile('E')">✨ 結晶</button>
+            <button class="pal-btn" data-tile="S" onclick="selectTile('S')">🚀 スタート</button>
+            <button class="pal-btn" data-tile="G" onclick="selectTile('G')">💎 ゴール</button>
+            <button class="pal-btn" data-tile="." onclick="selectTile('.')">⬜ けす(道)</button>
+          </div>
+
+          <div class="editor-form-grid">
+            <div class="editor-field full">
+              <label>ステージ名</label>
+              <input type="text" id="edName" class="editor-input" maxlength="24" placeholder="例：月面クレーター大冒険">
+            </div>
+            <div class="editor-field">
+              <label>難易度</label>
+              <select id="edDiff" class="editor-select">
+                <option value="★☆☆ かんたん">★☆☆ かんたん</option>
+                <option value="★★☆ ふつう" selected>★★☆ ふつう</option>
+                <option value="★★★ むずかしい">★★★ むずかしい</option>
+              </select>
+            </div>
+            <div class="editor-field">
+              <label>目標コマンド数</label>
+              <input type="number" id="edPar" class="editor-input" min="1" max="50" value="8">
+            </div>
+            <div class="editor-field full">
+              <label>スタート時の探査機の向き</label>
+              <div class="dir-row" id="edDirRow">
+                <button class="dir-btn" data-dir="N" onclick="selectEdDir('N')">⬆️ うえ(N)</button>
+                <button class="dir-btn active" data-dir="E" onclick="selectEdDir('E')">➡️ みぎ(E)</button>
+                <button class="dir-btn" data-dir="S" onclick="selectEdDir('S')">⬇️ した(S)</button>
+                <button class="dir-btn" data-dir="W" onclick="selectEdDir('W')">⬅️ ひだり(W)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="status-msg" id="edStatus"></div>
+
+          <div class="action-row">
+            <button class="icon-btn" style="padding:10px 12px;" onclick="checkSolvableAndCalcPar()">🔍 クリア判定＆目標計算</button>
+            <button class="icon-btn" style="padding:10px 12px; border-color:#34d399; color:#34d399;" onclick="testPlayEditorStage()">▶️ テストプレイ</button>
+          </div>
+          <div class="action-row" style="margin-top:8px;">
+            <button class="primary-btn" id="btnSaveStage" style="flex:1;" onclick="saveEditorStage()">💾 スプレッドシートに保存</button>
+            <button class="danger-btn" id="btnDeleteStage" style="display:none;" onclick="deleteEditorStage()">🗑️ 削除</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- スタッフ用パスワード入力モーダル -->
+  <div class="modal-backdrop" id="passModal">
+    <div class="pass-card">
+      <div style="font-size:1.1rem; font-weight:900;">🔒 スタッフ用パスワード</div>
+      <div style="font-size:0.8rem; color:var(--text-sub); margin-top:4px;">ステージ作成の数字パスワードを入力してください</div>
+      <div class="pass-dots" id="passDots"></div>
+      <div class="pass-error" id="passError"></div>
+      <div class="numpad">
+        <button class="num-btn" onclick="pressNum('1')">1</button>
+        <button class="num-btn" onclick="pressNum('2')">2</button>
+        <button class="num-btn" onclick="pressNum('3')">3</button>
+        <button class="num-btn" onclick="pressNum('4')">4</button>
+        <button class="num-btn" onclick="pressNum('5')">5</button>
+        <button class="num-btn" onclick="pressNum('6')">6</button>
+        <button class="num-btn" onclick="pressNum('7')">7</button>
+        <button class="num-btn" onclick="pressNum('8')">8</button>
+        <button class="num-btn" onclick="pressNum('9')">9</button>
+        <button class="num-btn sub" onclick="clearPass()">クリア</button>
+        <button class="num-btn" onclick="pressNum('0')">0</button>
+        <button class="num-btn sub" onclick="backspacePass()">⌫</button>
+      </div>
+      <div class="action-row" style="margin-top:12px;">
+        <button class="icon-btn" style="padding:8px 18px;" onclick="closePassModal()">キャンセル</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================
+    // 効果音（Web Audio API）
+    // =========================================
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    function tone(freq, dur, type = 'sine', vol = 0.12) {
+      if (!soundEnabled) return;
+      const c = getAudioCtx();
+      if (!c) return;
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, c.currentTime);
+      g.gain.setValueAtTime(vol, c.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
+      o.connect(g);
+      g.connect(c.destination);
+      o.start();
+      o.stop(c.currentTime + dur);
+    }
+
+    const sfx = {
+      add: () => tone(580, 0.06, 'sine', 0.1),
+      del: () => tone(320, 0.06, 'triangle', 0.08),
+      send: () => { tone(520, 0.08); setTimeout(() => tone(780, 0.12), 90); },
+      step: () => tone(420, 0.07, 'triangle', 0.1),
+      jump: () => {
+        if (!soundEnabled) return;
+        const c = getAudioCtx();
+        if (!c) return;
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(320, c.currentTime);
+        o.frequency.exponentialRampToValueAtTime(860, c.currentTime + 0.18);
+        g.gain.setValueAtTime(0.13, c.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.22);
+        o.connect(g);
+        g.connect(c.destination);
+        o.start();
+        o.stop(c.currentTime + 0.22);
+      },
+      turn: () => tone(640, 0.06, 'sine', 0.08),
+      gem: () => { tone(880, 0.09); setTimeout(() => tone(1320, 0.14), 70); },
+      unlock: () => {
+        [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => tone(f, 0.12, 'sine', 0.14), i * 65));
+      },
+      fail: () => { tone(180, 0.2, 'sawtooth', 0.14); setTimeout(() => tone(110, 0.25, 'sawtooth', 0.14), 110); },
+      clear: () => {
+        [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.16, 'triangle', 0.15), i * 100));
+      }
+    };
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('btnSound').textContent = soundEnabled ? '🔊 音ON' : '🔇 音OFF';
+    }
+
+    function showScreen(id) {
+      document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    }
+
+    // =========================================
+    // ステージデータ管理（GAS / ローカルフォールバック）
+    // =========================================
+    const isGasEnv = typeof google !== 'undefined' && google.script && google.script.run;
+
+    const DEFAULT_STAGES = [
+      { id: 1, name: 'はじめての月面たんさ', diff: '★☆☆ かんたん', par: 3, dir: 'E', grid: ['.....', '.....', '.S..G', '.....', '.....'] },
+      { id: 2, name: 'ジャンプで岩をとびこえろ', diff: '★☆☆ かんたん', par: 6, dir: 'N', grid: ['....G', '..R..', '..E..', '..R..', '..S..'] },
+      { id: 3, name: 'クレーターのあいだをぬけろ', diff: '★★☆ ふつう', par: 8, dir: 'E', grid: ['.C..G', '.C.R.', 'S..E.', '.R.C.', '.....'] },
+      { id: 4, name: 'エネルギー回収ミッション', diff: '★★☆ ふつう', par: 9, dir: 'N', grid: ['G....', '.RRR.', 'E..E.', '.C.R.', '..S..'] },
+      { id: 5, name: '月面大迷路チャレンジ', diff: '★★★ むずかしい', par: 10, dir: 'E', grid: ['S.R..G', '..RE.C', 'E...R.', '.CR...', '.RR...', '....C.'] }
+    ];
+
+    let stages = [];
+    let currentStageIdx = 0;
+
+    function loadStages() {
+      const msg = document.getElementById('stageLoadMsg');
+      if (isGasEnv) {
+        msg.textContent = '📡 スプレッドシートからステージを読み込み中...';
+        google.script.run
+          .withSuccessHandler(function(list) {
+            stages = (list && list.length > 0) ? list : DEFAULT_STAGES;
+            msg.textContent = '';
+            renderStageList();
+          })
+          .withFailureHandler(function() {
+            stages = DEFAULT_STAGES;
+            msg.textContent = '';
+            renderStageList();
+          })
+          .getStages();
+      } else {
+        const saved = localStorage.getItem('moon_cmd_custom_stages');
+        stages = saved ? JSON.parse(saved) : DEFAULT_STAGES.map(s => ({ ...s, grid: [...s.grid] }));
+        renderStageList();
+      }
+    }
+
+    function renderStageList() {
+      const box = document.getElementById('stageList');
+      box.innerHTML = stages.map((st, idx) => `
+        <button class="stage-btn" onclick="openStage(${idx})">
+          <div>
+            <span class="stage-name">ステージ ${st.id}：${escapeHtml(st.name)}</span>
+            <span class="stage-meta">目標：${st.par}コマンド以内（マップ ${st.grid[0].length}×${st.grid.length}）</span>
+          </div>
+          <span class="stage-diff">${escapeHtml(st.diff)}</span>
+        </button>
+      `).join('');
+    }
+
+    // =========================================
+    // パズル・シミュレーション本体
+    // =========================================
+    const canvas = document.getElementById('mapCanvas');
+    const ctx = canvas.getContext('2d');
+    const CW = canvas.width;
+    const CH = canvas.height;
+
+    // 向き: 0=北(上), 1=東(右), 2=南(下), 3=西(左)
+    const DIR_MAP = { N: 0, E: 1, S: 2, W: 3 };
+    const DX = [0, 1, 0, -1];
+    const DY = [-1, 0, 1, 0];
+
+    let commands = []; // 'F' | 'L' | 'R'
+    let isRunning = false;
+    let runningStepIdx = -1;
+
+    let gridRows = 5;
+    let gridCols = 5;
+    let gridData = [];
+    let collectedGems = new Set();
+    let totalGems = 0;
+
+    // ローバーの現在状態（アニメーション補間用）
+    let rover = { x: 0, y: 0, dir: 1, drawX: 0, drawY: 0, drawAngle: 0, drawJump: 0 };
+    let startPos = { x: 0, y: 0, dir: 1 };
+    let lastClearResult = null;
+    let isTestPlay = false;
+
+    function openStage(idx, customStageObj = null) {
+      isTestPlay = !!customStageObj;
+      currentStageIdx = idx;
+      const st = customStageObj || stages[idx];
+      gridData = st.grid.map(row => row.split(''));
+      gridRows = gridData.length;
+      gridCols = gridData[0].length;
+
+      // スタート位置＆結晶の総数を探す
+      totalGems = 0;
+      startPos = { x: 0, y: 0, dir: DIR_MAP[st.dir] ?? 1 };
+      for (let y = 0; y < gridRows; y++) {
+        for (let x = 0; x < gridCols; x++) {
+          if (gridData[y][x] === 'S') {
+            startPos.x = x;
+            startPos.y = y;
+          } else if (gridData[y][x] === 'E') {
+            totalGems++;
+          }
+        }
+      }
+
+      document.getElementById('hdrStageTitle').textContent = isTestPlay
+        ? `🧪 テストプレイ：${st.name}`
+        : `ステージ ${st.id}：${st.name}`;
+      document.getElementById('hdrStagePar').textContent = `目標：${st.par}コマンド以内`;
+
+      commands = [];
+      resetRoverToStart();
+      updateGemHeader();
+      renderProgramSlots();
+      hideOverlay();
+      setControlsEnabled(true);
+      showScreen('screenGame');
+      drawMap();
+    }
+
+    function updateGemHeader() {
+      const el = document.getElementById('hdrGemStatus');
+      if (totalGems === 0) {
+        el.textContent = '💎 ゴールの月の氷をめざそう！';
+        el.style.color = '#34d399';
+      } else if (collectedGems.size < totalGems) {
+        el.textContent = `🔒 ✨結晶をぜんぶ回収しよう（${collectedGems.size} / ${totalGems}）`;
+        el.style.color = '#fbbf24';
+      } else {
+        el.textContent = `🔓 ぜんぶ回収！ゴールが開いたよ！（${collectedGems.size} / ${totalGems}）`;
+        el.style.color = '#34d399';
+      }
+    }
+
+    function resetRoverToStart() {
+      collectedGems = new Set();
+      rover.x = startPos.x;
+      rover.y = startPos.y;
+      rover.dir = startPos.dir;
+      rover.drawX = startPos.x;
+      rover.drawY = startPos.y;
+      rover.drawAngle = dirToAngle(startPos.dir);
+      rover.drawJump = 0;
+      runningStepIdx = -1;
+      updateGemHeader();
+    }
+
+    function dirToAngle(d) {
+      // Canvas上: 北=-PI/2, 東=0, 南=PI/2, 西=PI
+      return (d - 1) * (Math.PI / 2);
+    }
+
+    function addCmd(c) {
+      if (isRunning || commands.length >= 50) return;
+      commands.push(c);
+      sfx.add();
+      renderProgramSlots();
+    }
+
+    function removeCmdAt(index) {
+      if (isRunning) return;
+      commands.splice(index, 1);
+      sfx.del();
+      renderProgramSlots();
+    }
+
+    function undoCmd() {
+      if (isRunning || commands.length === 0) return;
+      commands.pop();
+      sfx.del();
+      renderProgramSlots();
+    }
+
+    function clearCmds() {
+      if (isRunning) return;
+      commands = [];
+      sfx.del();
+      resetRoverToStart();
+      renderProgramSlots();
+      drawMap();
+    }
+
+    function renderProgramSlots() {
+      document.getElementById('cmdCount').textContent = commands.length;
+      const box = document.getElementById('programSlots');
+      if (commands.length === 0) {
+        box.innerHTML = '<span style="color:#64748b; font-size:0.8rem;">下のボタンで命令を追加しよう！</span>';
+        return;
+      }
+      const labels = { F: '⬆️すすむ', J: '🦘ジャンプ', L: '↩️ひだり', R: '↪️みぎ' };
+      box.innerHTML = commands.map((c, i) => {
+        let cls = `cmd-chip ${c}`;
+        if (isRunning && i === runningStepIdx) cls += ' running';
+        else if (isRunning && i < runningStepIdx) cls += ' done';
+        return `<span class="${cls}" onclick="removeCmdAt(${i})">${i + 1}.${labels[c]}</span>`;
+      }).join('');
+    }
+
+    function setControlsEnabled(enabled) {
+      ['padL', 'padF', 'padJ', 'padR', 'btnUndo', 'btnClear', 'btnSend'].forEach(id => {
+        document.getElementById(id).disabled = !enabled;
+      });
+    }
+
+    function showOverlay(title, sub, showRetryBtn) {
+      document.getElementById('ovTitle').textContent = title;
+      document.getElementById('ovSub').textContent = sub;
+      document.getElementById('ovBtn').style.display = showRetryBtn ? 'inline-block' : 'none';
+      document.getElementById('mapOverlay').classList.add('show');
+    }
+
+    function hideOverlay() {
+      document.getElementById('mapOverlay').classList.remove('show');
+    }
+
+    function closeOverlayAndRetry() {
+      hideOverlay();
+      resetRoverToStart();
+      isRunning = false;
+      setControlsEnabled(true);
+      renderProgramSlots();
+      drawMap();
+    }
+
+    function backToStages() {
+      isRunning = false;
+      if (isTestPlay) {
+        isTestPlay = false;
+        showScreen('screenEditor');
+      } else {
+        showScreen('screenTitle');
+      }
+    }
+
+    // プログラム送信＆ステップ実行
+    async function sendProgram() {
+      if (isRunning) return;
+      if (commands.length === 0) {
+        showOverlay('⚠️ 命令が空っぽだよ！', 'まずは下のボタンで「すすむ」などの命令を並べてね', true);
+        return;
+      }
+
+      isRunning = true;
+      setControlsEnabled(false);
+      resetRoverToStart();
+      drawMap();
+      sfx.send();
+
+      // 電波送信演出
+      showOverlay('📡 地球から月へ送信中...', '38万km先の月面探査機にプログラムが届きます！', false);
+      await waitMs(750);
+      if (!isRunning) return;
+      hideOverlay();
+
+      for (let i = 0; i < commands.length; i++) {
+        if (!isRunning) return;
+        runningStepIdx = i;
+        renderProgramSlots();
+
+        const cmd = commands[i];
+        if (cmd === 'L') {
+          const fromA = rover.drawAngle;
+          rover.dir = (rover.dir + 3) % 4;
+          sfx.turn();
+          await animateRover(rover.x, rover.y, rover.x, rover.y, fromA, fromA - Math.PI / 2, 260);
+        } else if (cmd === 'R') {
+          const fromA = rover.drawAngle;
+          rover.dir = (rover.dir + 1) % 4;
+          sfx.turn();
+          await animateRover(rover.x, rover.y, rover.x, rover.y, fromA, fromA + Math.PI / 2, 260);
+        } else if (cmd === 'F' || cmd === 'J') {
+          const dist = cmd === 'J' ? 2 : 1;
+          const nx = rover.x + DX[rover.dir] * dist;
+          const ny = rover.y + DY[rover.dir] * dist;
+
+          // マップ外チェック
+          if (nx < 0 || nx >= gridCols || ny < 0 || ny >= gridRows) {
+            sfx.fail();
+            showOverlay('💥 コースアウト！', '月面エリアの外に出てしまった！命令を見直して再挑戦しよう！', true);
+            return;
+          }
+
+          const cell = gridData[ny][nx];
+          const fromX = rover.x, fromY = rover.y;
+          if (cmd === 'J') {
+            sfx.jump();
+            await animateRover(fromX, fromY, nx, ny, rover.drawAngle, rover.drawAngle, 440, true);
+          } else {
+            sfx.step();
+            await animateRover(fromX, fromY, nx, ny, rover.drawAngle, rover.drawAngle, 320, false);
+          }
+          rover.x = nx;
+          rover.y = ny;
+
+          if (cell === 'R') {
+            sfx.fail();
+            showOverlay('🪨 ガシャン！岩にぶつかった！', '岩をよけるか、🦘ジャンプで飛びこえてみよう！', true);
+            return;
+          }
+          if (cell === 'C') {
+            sfx.fail();
+            showOverlay('🕳️ クレーターに落ちた！', '穴をよけるか、🦘ジャンプで飛びこえてみよう！', true);
+            return;
+          }
+          if (cell === 'E') {
+            const key = nx + ',' + ny;
+            if (!collectedGems.has(key)) {
+              collectedGems.add(key);
+              updateGemHeader();
+              if (collectedGems.size === totalGems) sfx.unlock();
+              else sfx.gem();
+              drawMap();
+            }
+          }
+          if (cell === 'G') {
+            if (collectedGems.size < totalGems) {
+              sfx.fail();
+              const remain = totalGems - collectedGems.size;
+              showOverlay('🔒 ゴールにカギがかかっている！', `まだ✨結晶があと ${remain} こ残っているよ！ぜんぶ回収してからゴールしよう！`, true);
+              return;
+            }
+            sfx.clear();
+            await waitMs(350);
+            onStageClear();
+            return;
+          }
+        }
+        await waitMs(90);
+      }
+
+      // ゴールに届かなかった場合
+      sfx.fail();
+      showOverlay('🔋 プログラム終了…あと少し！', 'ゴールの💎月の氷まで届かなかったよ！命令を足して再挑戦しよう！', true);
+    }
+
+    function animateRover(x0, y0, x1, y1, a0, a1, duration, isJump = false) {
+      return new Promise(resolve => {
+        const start = performance.now();
+        function tick(now) {
+          if (!isRunning) { resolve(); return; }
+          const t = Math.min(1, (now - start) / duration);
+          const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+          rover.drawX = x0 + (x1 - x0) * ease;
+          rover.drawY = y0 + (y1 - y0) * ease;
+          rover.drawAngle = a0 + (a1 - a0) * ease;
+          rover.drawJump = isJump ? Math.sin(t * Math.PI) : 0;
+          drawMap();
+          if (t < 1) requestAnimationFrame(tick);
+          else {
+            rover.drawJump = 0;
+            drawMap();
+            resolve();
+          }
+        }
+        requestAnimationFrame(tick);
+      });
+    }
+
+    function waitMs(ms) {
+      return new Promise(r => setTimeout(r, ms));
+    }
+
+    function onStageClear() {
+      isRunning = false;
+      if (isTestPlay) {
+        showOverlay('🎉 テストプレイ成功！', `使った命令：${commands.length}個！このまま保存できます`, false);
+        setTimeout(() => {
+          isTestPlay = false;
+          hideOverlay();
+          showScreen('screenEditor');
+          document.getElementById('edStatus').textContent = `🎉 テストプレイ成功！（${commands.length}コマンドでクリア）`;
+        }, 1200);
+        return;
+      }
+
+      const st = stages[currentStageIdx];
+      const used = commands.length;
+      const gems = collectedGems.size;
+
+      let stars = 1;
+      if (used <= st.par) stars = 3;
+      else if (used <= st.par + 3) stars = 2;
+
+      const baseScore = 300 + st.id * 100;
+      const ecoBonus = Math.max(0, (st.par + 4 - used) * 40);
+      const gemBonus = gems * 150;
+      const totalScore = baseScore + ecoBonus + gemBonus;
+
+      lastClearResult = {
+        stageLabel: `ステージ${st.id}：${st.name}`,
+        score: totalScore,
+        steps: used,
+        stars: stars
+      };
+
+      document.getElementById('resStageName').textContent = `ステージ ${st.id} クリア！`;
+      document.getElementById('resStars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+      document.getElementById('resScore').textContent = totalScore;
+      document.getElementById('resBreakdown').textContent =
+        `使った命令：${used}個（目標 ${st.par}個） ／ 💎結晶：${gems}個`;
+
+      document.getElementById('playerName').value = '';
+      document.getElementById('btnSave').disabled = false;
+      document.getElementById('saveStatus').textContent = '';
+      document.getElementById('btnNextStage').style.display =
+        (currentStageIdx + 1 < stages.length) ? 'inline-block' : 'none';
+
+      showScreen('screenResult');
+    }
+
+    function goNextStage() {
+      if (currentStageIdx + 1 < stages.length) {
+        openStage(currentStageIdx + 1);
+      }
+    }
+
+    function replayStage() {
+      openStage(currentStageIdx);
+    }
+
+    // =========================================
+    // Canvas マップ＆ローバー描画
+    // =========================================
+    function drawMap() {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, CW, CH);
+
+      const pad = 16;
+      const cellSize = Math.min((CW - pad * 2) / gridCols, (CH - pad * 2) / gridRows);
+      const offX = (CW - cellSize * gridCols) / 2;
+      const offY = (CH - cellSize * gridRows) / 2;
+
+      for (let y = 0; y < gridRows; y++) {
+        for (let x = 0; x < gridCols; x++) {
+          const cx = offX + x * cellSize;
+          const cy = offY + y * cellSize;
+          const cell = gridData[y][x];
+
+          // マス背景
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#1e293b' : '#243247';
+          drawRoundRect(ctx, cx + 2, cy + 2, cellSize - 4, cellSize - 4, 8);
+          ctx.fill();
+
+          const midX = cx + cellSize / 2;
+          const midY = cy + cellSize / 2;
+
+          if (cell === 'S') {
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+            drawRoundRect(ctx, cx + 4, cy + 4, cellSize - 8, cellSize - 8, 8);
+            ctx.fill();
+            ctx.fillStyle = '#38bdf8';
+            ctx.font = `bold ${Math.floor(cellSize * 0.22)}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText('START', midX, cy + cellSize - 8);
+          } else if (cell === 'G') {
+            // ゴール：月の氷（未回収の結晶がある間は🔒ロック表示）
+            const locked = collectedGems.size < totalGems;
+            ctx.save();
+            ctx.fillStyle = locked ? 'rgba(148, 163, 184, 0.16)' : 'rgba(52, 211, 153, 0.28)';
+            ctx.beginPath();
+            ctx.arc(midX, midY, cellSize * 0.4, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.translate(midX, midY);
+            ctx.fillStyle = locked ? '#64748b' : '#38bdf8';
+            ctx.shadowColor = locked ? 'transparent' : '#38bdf8';
+            ctx.shadowBlur = locked ? 0 : 12;
+            const r = cellSize * 0.28;
+            ctx.beginPath();
+            ctx.moveTo(0, -r);
+            ctx.lineTo(r * 0.8, 0);
+            ctx.lineTo(0, r);
+            ctx.lineTo(-r * 0.8, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            ctx.fillStyle = locked ? '#fbbf24' : '#6ee7b7';
+            ctx.font = `bold ${Math.max(9, Math.floor(cellSize * 0.22))}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText(locked ? '🔒LOCK' : 'GOAL', midX, cy + cellSize - Math.max(3, cellSize * 0.08));
+          } else if (cell === 'R') {
+            // 岩
+            ctx.fillStyle = '#64748b';
+            ctx.beginPath();
+            ctx.arc(midX, midY, cellSize * 0.32, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.fillStyle = '#475569';
+            ctx.beginPath();
+            ctx.arc(midX - 6, midY - 4, cellSize * 0.09, 0, Math.PI * 2);
+            ctx.arc(midX + 7, midY + 5, cellSize * 0.07, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (cell === 'C') {
+            // クレーター（穴）
+            ctx.fillStyle = '#090d16';
+            ctx.beginPath();
+            ctx.ellipse(midX, midY, cellSize * 0.34, cellSize * 0.26, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+          } else if (cell === 'E' && !collectedGems.has(x + ',' + y)) {
+            // エネルギー結晶
+            ctx.save();
+            ctx.translate(midX, midY);
+            ctx.fillStyle = '#fbbf24';
+            ctx.shadowColor = '#fbbf24';
+            ctx.shadowBlur = 10;
+            const r = cellSize * 0.2;
+            ctx.beginPath();
+            ctx.moveTo(0, -r);
+            ctx.lineTo(r, 0);
+            ctx.lineTo(0, r);
+            ctx.lineTo(-r, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+
+      // ローバー描画（ジャンプ中は影＋拡大＆浮き上がり演出！）
+      const rx = offX + (rover.drawX + 0.5) * cellSize;
+      const ry = offY + (rover.drawY + 0.5) * cellSize;
+      const s = cellSize * 0.34;
+      const jumpH = rover.drawJump || 0;
+
+      if (jumpH > 0.02) {
+        ctx.save();
+        ctx.fillStyle = `rgba(0, 0, 0, ${0.42 * (1 - jumpH * 0.3)})`;
+        ctx.beginPath();
+        ctx.ellipse(rx, ry + s * 0.55, s * (0.85 - jumpH * 0.2), s * (0.42 - jumpH * 0.1), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(rx, ry - jumpH * cellSize * 0.42);
+      ctx.scale(1 + jumpH * 0.38, 1 + jumpH * 0.38);
+      ctx.rotate(rover.drawAngle); // 東(右)が基準(0)
+
+      // タイヤ
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-s * 0.75, -s * 0.95, s * 0.55, s * 0.28);
+      ctx.fillRect(s * 0.2, -s * 0.95, s * 0.55, s * 0.28);
+      ctx.fillRect(-s * 0.75, s * 0.67, s * 0.55, s * 0.28);
+      ctx.fillRect(s * 0.2, s * 0.67, s * 0.55, s * 0.28);
+
+      // 本体
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.5;
+      drawRoundRect(ctx, -s * 0.85, -s * 0.7, s * 1.7, s * 1.4, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // ソーラーパネル
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(-s * 0.65, -s * 0.45, s * 0.8, s * 0.9);
+
+      // 前方カメラ＆向き矢印（進行方向がはっきりわかる！）
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(s * 0.28, -s * 0.45, s * 0.35, s * 0.9);
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath();
+      ctx.moveTo(s * 1.15, 0);
+      ctx.lineTo(s * 0.72, -s * 0.38);
+      ctx.lineTo(s * 0.72, s * 0.38);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawRoundRect(c, x, y, w, h, r) {
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.arcTo(x + w, y, x + w, y + h, r);
+      c.arcTo(x + w, y + h, x, y + h, r);
+      c.arcTo(x, y + h, x, y, r);
+      c.arcTo(x, y, x + w, y, r);
+      c.closePath();
+    }
+
+    // =========================================
+    // ランキング登録・表示
+    // =========================================
+    function submitClearScore() {
+      if (!lastClearResult) return;
+      const name = document.getElementById('playerName').value.trim() || 'うちゅうエンジニア';
+      const btn = document.getElementById('btnSave');
+      const status = document.getElementById('saveStatus');
+
+      btn.disabled = true;
+      status.textContent = '📡 スプレッドシートに記録中...';
+
+      const payload = {
+        name: name,
+        stageLabel: lastClearResult.stageLabel,
+        score: lastClearResult.score,
+        steps: lastClearResult.steps,
+        stars: lastClearResult.stars
+      };
+
+      if (isGasEnv) {
+        google.script.run
+          .withSuccessHandler(function(ranking) {
+            status.textContent = '✅ 登録しました！';
+            renderRanking(ranking);
+            setTimeout(() => showScreen('screenRanking'), 500);
+          })
+          .withFailureHandler(function() {
+            status.textContent = '⚠️ 通信エラー：もう一度押してください';
+            btn.disabled = false;
+          })
+          .saveClearRecord(payload);
+      } else {
+        const key = 'moon_cmd_rank';
+        const list = JSON.parse(localStorage.getItem(key) || '[]');
+        list.push({
+          name: payload.name,
+          stageLabel: payload.stageLabel,
+          score: payload.score,
+          steps: payload.steps,
+          stars: '★'.repeat(payload.stars)
+        });
+        list.sort((a, b) => b.score - a.score);
+        localStorage.setItem(key, JSON.stringify(list.slice(0, 10)));
+        status.textContent = '✅ ランキングに登録しました！';
+        renderRanking(list.slice(0, 10));
+        setTimeout(() => showScreen('screenRanking'), 450);
+      }
+    }
+
+    function openRanking() {
+      showScreen('screenRanking');
+      document.getElementById('rankStatus').textContent = '📡 読み込み中...';
+      document.getElementById('rankList').innerHTML = '';
+
+      if (isGasEnv) {
+        google.script.run
+          .withSuccessHandler(renderRanking)
+          .withFailureHandler(() => {
+            document.getElementById('rankStatus').textContent = '⚠️ 読み込みに失敗しました';
+          })
+          .getRanking();
+      } else {
+        const list = JSON.parse(localStorage.getItem('moon_cmd_rank') || '[]');
+        renderRanking(list);
+      }
+    }
+
+    function renderRanking(list) {
+      const status = document.getElementById('rankStatus');
+      const ul = document.getElementById('rankList');
+      if (!list || list.length === 0) {
+        status.textContent = 'まだクリア記録がありません。最初の1位をめざそう！';
+        ul.innerHTML = '';
+        return;
+      }
+      status.textContent = isGasEnv ? '' : '📱 この端末のランキング（オフライン対応）';
+      const medals = ['🥇', '🥈', '🥉'];
+      ul.innerHTML = list.map((item, idx) => {
+        const cls = idx === 0 ? 'top1' : idx === 1 ? 'top2' : idx === 2 ? 'top3' : '';
+        return `
+          <li class="rank-item ${cls}">
+            <div>
+              <span>${medals[idx] || (idx + 1) + '位'}</span>
+              <span style="margin-left:6px;">${escapeHtml(item.name)}</span>
+              <div style="font-size:0.74rem; color:#94a3b8; margin-top:2px;">${escapeHtml(item.stageLabel)}（${item.steps}命令 / ${item.stars}）</div>
+            </div>
+            <div style="color:#fbbf24; font-size:1.05rem;">${item.score} pt</div>
+          </li>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    // =========================================
+    // ステージ作成エディター（数字パスワードロック付き）
+    // =========================================
+    const RAW_PASS = '<?= editorPasscode ?>';
+    const EDITOR_PASSCODE = /^\d+$/.test(RAW_PASS) ? RAW_PASS : '1234';
+    let editorUnlocked = false;
+    let passInput = '';
+
+    let edGrid = [];
+    let edSize = 5;
+    let edTile = 'R';
+    let edDir = 'E';
+    let edEditingId = 0; // 0 = 新規作成
+
+    function openEditor() {
+      isRunning = false;
+      if (!editorUnlocked) {
+        openPassModal();
+        return;
+      }
+      refreshEditorStageSelect();
+      initNewEditorStage(5);
+      showScreen('screenEditor');
+    }
+
+    function lockAndCloseEditor() {
+      editorUnlocked = false;
+      showScreen('screenTitle');
+    }
+
+    function openPassModal() {
+      passInput = '';
+      document.getElementById('passError').textContent = '';
+      renderPassDots();
+      document.getElementById('passModal').classList.add('show');
+    }
+
+    function closePassModal() {
+      document.getElementById('passModal').classList.remove('show');
+    }
+
+    function renderPassDots() {
+      const len = EDITOR_PASSCODE.length;
+      const filled = '●'.repeat(passInput.length);
+      const empty = '○'.repeat(Math.max(0, len - passInput.length));
+      document.getElementById('passDots').textContent = filled + empty;
+    }
+
+    function pressNum(digit) {
+      if (passInput.length >= EDITOR_PASSCODE.length) return;
+      passInput += digit;
+      sfx.add();
+      renderPassDots();
+
+      if (passInput.length === EDITOR_PASSCODE.length) {
+        if (passInput === EDITOR_PASSCODE) {
+          editorUnlocked = true;
+          sfx.unlock();
+          closePassModal();
+          refreshEditorStageSelect();
+          initNewEditorStage(5);
+          showScreen('screenEditor');
+        } else {
+          sfx.fail();
+          document.getElementById('passError').textContent = '❌ パスワードがちがいます';
+          setTimeout(() => {
+            passInput = '';
+            renderPassDots();
+          }, 420);
+        }
+      }
+    }
+
+    function backspacePass() {
+      if (passInput.length === 0) return;
+      passInput = passInput.slice(0, -1);
+      sfx.del();
+      renderPassDots();
+    }
+
+    function clearPass() {
+      passInput = '';
+      document.getElementById('passError').textContent = '';
+      sfx.del();
+      renderPassDots();
+    }
+
+    // パスコードモーダル表示中はキーボードの数字でも入力OK
+    window.addEventListener('keydown', (e) => {
+      if (!document.getElementById('passModal').classList.contains('show')) return;
+      if (/^[0-9]$/.test(e.key)) pressNum(e.key);
+      else if (e.key === 'Backspace') backspacePass();
+      else if (e.key === 'Escape') closePassModal();
+    });
+
+    function refreshEditorStageSelect() {
+      const sel = document.getElementById('edLoadSelect');
+      sel.innerHTML = '<option value="new">＋ 新しいステージをつくる</option>' +
+        stages.map(s => `<option value="${s.id}">編集：ステージ${s.id}（${escapeHtml(s.name)}）</option>`).join('');
+    }
+
+    function initNewEditorStage(size) {
+      edEditingId = 0;
+      edSize = size;
+      edDir = 'E';
+      edGrid = Array.from({ length: size }, () => Array(size).fill('.'));
+      edGrid[size - 1][0] = 'S';
+      edGrid[0][size - 1] = 'G';
+
+      document.getElementById('edLoadSelect').value = 'new';
+      document.getElementById('edSizeSelect').value = String(size);
+      document.getElementById('edName').value = `オリジナルステージ ${stages.length + 1}`;
+      document.getElementById('edDiff').value = '★★☆ ふつう';
+      document.getElementById('edPar').value = size * 2;
+      document.getElementById('btnDeleteStage').style.display = 'none';
+      document.getElementById('edStatus').textContent = 'マスをタップして岩やゴールを置いてみよう！';
+      updateEdDirButtons();
+      renderEditorGrid();
+    }
+
+    function onSelectEditStage() {
+      const val = document.getElementById('edLoadSelect').value;
+      if (val === 'new') {
+        initNewEditorStage(5);
+        return;
+      }
+      const st = stages.find(s => String(s.id) === String(val));
+      if (!st) return;
+
+      edEditingId = st.id;
+      edSize = st.grid.length;
+      edDir = st.dir || 'E';
+      edGrid = st.grid.map(row => row.split(''));
+
+      document.getElementById('edSizeSelect').value = String(edSize);
+      document.getElementById('edName').value = st.name;
+      document.getElementById('edDiff').value = st.diff;
+      document.getElementById('edPar').value = st.par;
+      document.getElementById('btnDeleteStage').style.display = 'inline-block';
+      document.getElementById('edStatus').textContent = `ステージ ${st.id} を読み込みました`;
+      updateEdDirButtons();
+      renderEditorGrid();
+    }
+
+    function changeEditorSize() {
+      const newSize = Number(document.getElementById('edSizeSelect').value) || 5;
+      const oldGrid = edGrid;
+      edSize = newSize;
+      edGrid = Array.from({ length: newSize }, (_, y) =>
+        Array.from({ length: newSize }, (_, x) => (oldGrid[y] && oldGrid[y][x]) ? oldGrid[y][x] : '.')
+      );
+      ensureStartAndGoal();
+      renderEditorGrid();
+    }
+
+    function ensureStartAndGoal() {
+      let hasS = false, hasG = false;
+      for (let y = 0; y < edSize; y++) {
+        for (let x = 0; x < edSize; x++) {
+          if (edGrid[y][x] === 'S') hasS = true;
+          if (edGrid[y][x] === 'G') hasG = true;
+        }
+      }
+      if (!hasS) edGrid[edSize - 1][0] = 'S';
+      if (!hasG) edGrid[0][edSize - 1] = 'G';
+    }
+
+    function selectTile(tile) {
+      edTile = tile;
+      document.querySelectorAll('#edPalette .pal-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.tile === tile);
+      });
+      sfx.add();
+    }
+
+    function selectEdDir(dir) {
+      edDir = dir;
+      updateEdDirButtons();
+      renderEditorGrid();
+      sfx.turn();
+    }
+
+    function updateEdDirButtons() {
+      document.querySelectorAll('#edDirRow .dir-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.dir === edDir);
+      });
+    }
+
+    function renderEditorGrid() {
+      const wrap = document.getElementById('edGrid');
+      wrap.style.gridTemplateColumns = `repeat(${edSize}, 1fr)`;
+      const dirArrows = { N: '⬆️', E: '➡️', S: '⬇️', W: '⬅️' };
+      const icons = { '.': '', R: '🪨', C: '🕳️', E: '✨', G: '💎', S: '🚀' + (dirArrows[edDir] || '') };
+
+      let html = '';
+      for (let y = 0; y < edSize; y++) {
+        for (let x = 0; x < edSize; x++) {
+          const t = edGrid[y][x];
+          const cls = t === '.' ? '' : t;
+          let fontSize = '1.35rem';
+          if (edSize >= 9) fontSize = t === 'S' ? '0.68rem' : '0.85rem';
+          else if (edSize >= 7) fontSize = t === 'S' ? '0.82rem' : '1.05rem';
+          else if (t === 'S') fontSize = '1rem';
+          html += `<div class="ed-cell ${cls}" style="font-size:${fontSize}" onclick="paintCell(${x},${y})">${icons[t] || ''}</div>`;
+        }
+      }
+      wrap.innerHTML = html;
+    }
+
+    function paintCell(x, y) {
+      // SとGはマップに1つだけにする
+      if (edTile === 'S' || edTile === 'G') {
+        for (let ry = 0; ry < edSize; ry++) {
+          for (let rx = 0; rx < edSize; rx++) {
+            if (edGrid[ry][rx] === edTile) edGrid[ry][rx] = '.';
+          }
+        }
+      }
+      // 同じタイルをタップしたら道に戻す（S/G以外）
+      if (edGrid[y][x] === edTile && edTile !== 'S' && edTile !== 'G') {
+        edGrid[y][x] = '.';
+      } else {
+        edGrid[y][x] = edTile;
+      }
+      sfx.add();
+      renderEditorGrid();
+    }
+
+    // BFSでスタートから「全結晶を回収してゴール」する最短コマンド数を計算
+    function solveShortestSteps() {
+      let sx = -1, sy = -1, gx = -1, gy = -1;
+      const gemIndex = {};
+      let gemCount = 0;
+
+      for (let y = 0; y < edSize; y++) {
+        for (let x = 0; x < edSize; x++) {
+          const t = edGrid[y][x];
+          if (t === 'S') { sx = x; sy = y; }
+          else if (t === 'G') { gx = x; gy = y; }
+          else if (t === 'E') { gemIndex[`${x},${y}`] = gemCount++; }
+        }
+      }
+      if (sx < 0 || gx < 0) return -1;
+
+      const startDir = DIR_MAP[edDir] ?? 1;
+
+      // 結晶が8個を超える場合はフリーズ防止のため到達可能性チェックにフォールバック
+      if (gemCount > 8) {
+        const reach = new Set();
+        const q = [[sx, sy]];
+        reach.add(`${sx},${sy}`);
+        while (q.length > 0) {
+          const [cx, cy] = q.shift();
+          for (let d = 0; d < 4; d++) {
+            for (const stepDist of [1, 2]) {
+              const nx = cx + DX[d] * stepDist, ny = cy + DY[d] * stepDist;
+              if (nx >= 0 && nx < edSize && ny >= 0 && ny < edSize) {
+                const cell = edGrid[ny][nx];
+                if (cell !== 'R' && cell !== 'C' && !reach.has(`${nx},${ny}`)) {
+                  reach.add(`${nx},${ny}`);
+                  q.push([nx, ny]);
+                }
+              }
+            }
+          }
+        }
+        if (!reach.has(`${gx},${gy}`)) return -1;
+        for (const key of Object.keys(gemIndex)) {
+          if (!reach.has(key)) return -1;
+        }
+        return Math.min(50, edSize * 2 + gemCount * 2);
+      }
+
+      const fullMask = (1 << gemCount) - 1;
+      const visited = new Set();
+      const queue = [{ x: sx, y: sy, d: startDir, mask: 0, steps: 0 }];
+      visited.add(`${sx},${sy},${startDir},0`);
+
+      let head = 0;
+      while (head < queue.length) {
+        const cur = queue[head++];
+        if (cur.x === gx && cur.y === gy && cur.mask === fullMask) return cur.steps;
+        if (cur.steps >= 50) continue;
+
+        // 1. まえにすすむ(1マス) / ジャンプ(2マス)
+        for (const stepDist of [1, 2]) {
+          const nx = cur.x + DX[cur.d] * stepDist;
+          const ny = cur.y + DY[cur.d] * stepDist;
+          if (nx >= 0 && nx < edSize && ny >= 0 && ny < edSize) {
+            const cell = edGrid[ny][nx];
+            if (cell !== 'R' && cell !== 'C' && !(cell === 'G' && cur.mask !== fullMask)) {
+              let nmask = cur.mask;
+              const gIdx = gemIndex[`${nx},${ny}`];
+              if (gIdx !== undefined) nmask |= (1 << gIdx);
+              const k = `${nx},${ny},${cur.d},${nmask}`;
+              if (!visited.has(k)) {
+                visited.add(k);
+                queue.push({ x: nx, y: ny, d: cur.d, mask: nmask, steps: cur.steps + 1 });
+              }
+            }
+          }
+        }
+        // 2. ひだり / みぎ
+        for (const nd of [(cur.d + 3) % 4, (cur.d + 1) % 4]) {
+          const k = `${cur.x},${cur.y},${nd},${cur.mask}`;
+          if (!visited.has(k)) {
+            visited.add(k);
+            queue.push({ x: cur.x, y: cur.y, d: nd, mask: cur.mask, steps: cur.steps + 1 });
+          }
+        }
+      }
+      return -1;
+    }
+
+    function checkSolvableAndCalcPar() {
+      const status = document.getElementById('edStatus');
+      const shortest = solveShortestSteps();
+      if (shortest < 0) {
+        sfx.fail();
+        status.textContent = '⚠️ ゴールにたどりつけません！岩や穴の配置を見直してね';
+        return false;
+      }
+      sfx.gem();
+      document.getElementById('edPar').value = shortest;
+      status.textContent = `✅ クリア可能！最短 ${shortest} コマンド（目標に自動セットしました）`;
+      return true;
+    }
+
+    function buildEditorStageObj() {
+      return {
+        id: edEditingId,
+        name: document.getElementById('edName').value.trim() || 'オリジナルステージ',
+        diff: document.getElementById('edDiff').value,
+        par: Math.max(1, Number(document.getElementById('edPar').value) || 8),
+        dir: edDir,
+        grid: edGrid.map(row => row.join(''))
+      };
+    }
+
+    function testPlayEditorStage() {
+      if (solveShortestSteps() < 0) {
+        document.getElementById('edStatus').textContent = '⚠️ スタートとゴールをつなげてからテストプレイしてね';
+        sfx.fail();
+        return;
+      }
+      openStage(0, buildEditorStageObj());
+    }
+
+    function saveEditorStage() {
+      const status = document.getElementById('edStatus');
+      if (solveShortestSteps() < 0) {
+        sfx.fail();
+        status.textContent = '⚠️ クリアできないマップは保存できません（岩や穴を減らしてね）';
+        return;
+      }
+
+      const obj = buildEditorStageObj();
+      const btn = document.getElementById('btnSaveStage');
+      btn.disabled = true;
+      status.textContent = '📡 ステージを保存中...';
+
+      if (isGasEnv) {
+        google.script.run
+          .withSuccessHandler(function(updatedStages) {
+            stages = updatedStages;
+            renderStageList();
+            refreshEditorStageSelect();
+            btn.disabled = false;
+            sfx.clear();
+            status.textContent = '✅ スプレッドシートに保存しました！';
+          })
+          .withFailureHandler(function() {
+            btn.disabled = false;
+            status.textContent = '⚠️ 保存に失敗しました。もう一度試してください';
+          })
+          .saveStage(obj);
+      } else {
+        if (obj.id > 0) {
+          const idx = stages.findIndex(s => s.id === obj.id);
+          if (idx >= 0) stages[idx] = obj;
+        } else {
+          const maxId = stages.reduce((m, s) => Math.max(m, s.id), 0);
+          obj.id = maxId + 1;
+          stages.push(obj);
+        }
+        localStorage.setItem('moon_cmd_custom_stages', JSON.stringify(stages));
+        renderStageList();
+        refreshEditorStageSelect();
+        edEditingId = obj.id;
+        document.getElementById('edLoadSelect').value = String(obj.id);
+        document.getElementById('btnDeleteStage').style.display = 'inline-block';
+        btn.disabled = false;
+        sfx.clear();
+        status.textContent = '✅ この端末にステージを保存しました！';
+      }
+    }
+
+    function deleteEditorStage() {
+      if (!edEditingId || stages.length <= 1) {
+        document.getElementById('edStatus').textContent = '⚠️ 最後の1ステージは削除できません';
+        return;
+      }
+      if (!confirm(`ステージ ${edEditingId} を削除してもいいですか？`)) return;
+
+      const status = document.getElementById('edStatus');
+      status.textContent = '🗑️ 削除中...';
+
+      if (isGasEnv) {
+        google.script.run
+          .withSuccessHandler(function(updatedStages) {
+            stages = updatedStages;
+            renderStageList();
+            refreshEditorStageSelect();
+            initNewEditorStage(5);
+            status.textContent = '🗑️ ステージを削除しました';
+          })
+          .deleteStage(edEditingId);
+      } else {
+        stages = stages.filter(s => s.id !== edEditingId);
+        localStorage.setItem('moon_cmd_custom_stages', JSON.stringify(stages));
+        renderStageList();
+        refreshEditorStageSelect();
+        initNewEditorStage(5);
+        status.textContent = '🗑️ ステージを削除しました';
+      }
+    }
+
+    // PWA Service Worker 登録（GitHub Pages等のHTTPS環境でオフライン動作を有効化）
+    if (!isGasEnv && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    // 初期化
+    loadStages();
+  </script>
+</body>
+</html>
