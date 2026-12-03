@@ -1117,9 +1117,33 @@
     }
 
     // =========================================
-    // ステージデータ管理（GAS / ローカルフォールバック）
+    // ステージデータ＆スプレッドシート連携管理（GAS API / ローカル自動フォールバック）
     // =========================================
+    // ★GitHub PagesからGoogleスプレッドシートに連携する場合、GASのウェブアプリURLをここに貼り付けてください
+    // 例: const GAS_API_URL = 'https://script.google.com/macros/s/AKfycb.../exec';
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbwKmlap9_IYwrmubBPumK4P5COUgEGNpMvyafIcQ-JtL0jmlWn6sQ7BS2W0MTpPpK0k/exec';
+
     const isGasEnv = typeof google !== 'undefined' && google.script && google.script.run;
+
+    async function callGasApiGet(action) {
+      const sep = GAS_API_URL.includes('?') ? '&' : '?';
+      const res = await fetch(`${GAS_API_URL}${sep}action=${encodeURIComponent(action)}`, {
+        method: 'GET',
+        cache: 'no-store'
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    }
+
+    async function callGasApiPost(bodyObj) {
+      const res = await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(bodyObj)
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    }
 
     const DEFAULT_STAGES = [
       { id: 1, name: 'はじめての月面たんさ', diff: '★☆☆ かんたん', par: 3, dir: 'E', grid: ['.....', '.....', '.S..G', '.....', '.....'] },
@@ -1134,6 +1158,12 @@
 
     function loadStages() {
       const msg = document.getElementById('stageLoadMsg');
+      const loadLocalStages = () => {
+        const saved = localStorage.getItem('moon_cmd_custom_stages');
+        stages = saved ? JSON.parse(saved) : DEFAULT_STAGES.map(s => ({ ...s, grid: [...s.grid] }));
+        renderStageList();
+      };
+
       if (isGasEnv) {
         msg.textContent = '📡 スプレッドシートからステージを読み込み中...';
         google.script.run
@@ -1143,15 +1173,24 @@
             renderStageList();
           })
           .withFailureHandler(function() {
-            stages = DEFAULT_STAGES;
             msg.textContent = '';
-            renderStageList();
+            loadLocalStages();
           })
           .getStages();
+      } else if (GAS_API_URL) {
+        // 先にローカルを表示して即遊べるようにしつつ、裏でスプレッドシート最新を取得
+        loadLocalStages();
+        callGasApiGet('stages')
+          .then(data => {
+            if (data && data.ok && Array.isArray(data.stages) && data.stages.length > 0) {
+              stages = data.stages;
+              localStorage.setItem('moon_cmd_custom_stages', JSON.stringify(stages));
+              renderStageList();
+            }
+          })
+          .catch(() => {});
       } else {
-        const saved = localStorage.getItem('moon_cmd_custom_stages');
-        stages = saved ? JSON.parse(saved) : DEFAULT_STAGES.map(s => ({ ...s, grid: [...s.grid] }));
-        renderStageList();
+        loadLocalStages();
       }
     }
 
@@ -2072,19 +2111,7 @@
         stars: lastClearResult.stars
       };
 
-      if (isGasEnv) {
-        google.script.run
-          .withSuccessHandler(function(ranking) {
-            status.textContent = '✅ 登録しました！';
-            renderRanking(ranking);
-            setTimeout(() => showScreen('screenRanking'), 500);
-          })
-          .withFailureHandler(function() {
-            status.textContent = '⚠️ 通信エラー：もう一度押してください';
-            btn.disabled = false;
-          })
-          .saveClearRecord(payload);
-      } else {
+      const saveLocalRank = (noteText) => {
         const key = 'moon_cmd_rank';
         const list = JSON.parse(localStorage.getItem(key) || '[]');
         list.push({
@@ -2096,9 +2123,41 @@
         });
         list.sort((a, b) => b.score - a.score);
         localStorage.setItem(key, JSON.stringify(list.slice(0, 10)));
-        status.textContent = '✅ ランキングに登録しました！';
-        renderRanking(list.slice(0, 10));
+        status.textContent = noteText;
+        renderRanking(list.slice(0, 10), false);
         setTimeout(() => showScreen('screenRanking'), 450);
+      };
+
+      if (isGasEnv) {
+        google.script.run
+          .withSuccessHandler(function(ranking) {
+            status.textContent = '✅ スプレッドシートに登録しました！';
+            renderRanking(ranking, true);
+            setTimeout(() => showScreen('screenRanking'), 500);
+          })
+          .withFailureHandler(function() {
+            status.textContent = '⚠️ 通信エラー：もう一度押してください';
+            btn.disabled = false;
+          })
+          .saveClearRecord(payload);
+      } else if (GAS_API_URL) {
+        callGasApiPost({ action: 'saveScore', payload: payload })
+          .then(data => {
+            if (data && data.ok) {
+              status.textContent = '✅ スプレッドシート（全員共通）に登録しました！';
+              localStorage.setItem('moon_cmd_rank', JSON.stringify(data.ranking || []));
+              renderRanking(data.ranking || [], true);
+              setTimeout(() => showScreen('screenRanking'), 500);
+            } else {
+              throw new Error('save failed');
+            }
+          })
+          .catch(() => {
+            // 会場でネットが切れていても止まらない自動フォールバック！
+            saveLocalRank('📱 オフラインのため、この端末に記録しました！');
+          });
+      } else {
+        saveLocalRank('✅ ランキングに登録しました！');
       }
     }
 
@@ -2109,18 +2168,32 @@
 
       if (isGasEnv) {
         google.script.run
-          .withSuccessHandler(renderRanking)
+          .withSuccessHandler(list => renderRanking(list, true))
           .withFailureHandler(() => {
             document.getElementById('rankStatus').textContent = '⚠️ 読み込みに失敗しました';
           })
           .getRanking();
+      } else if (GAS_API_URL) {
+        callGasApiGet('ranking')
+          .then(data => {
+            if (data && data.ok) {
+              localStorage.setItem('moon_cmd_rank', JSON.stringify(data.ranking || []));
+              renderRanking(data.ranking || [], true);
+            } else {
+              throw new Error('fetch failed');
+            }
+          })
+          .catch(() => {
+            const list = JSON.parse(localStorage.getItem('moon_cmd_rank') || '[]');
+            renderRanking(list, false);
+          });
       } else {
         const list = JSON.parse(localStorage.getItem('moon_cmd_rank') || '[]');
-        renderRanking(list);
+        renderRanking(list, false);
       }
     }
 
-    function renderRanking(list) {
+    function renderRanking(list, isCloud = false) {
       const status = document.getElementById('rankStatus');
       const ul = document.getElementById('rankList');
       if (!list || list.length === 0) {
@@ -2128,7 +2201,9 @@
         ul.innerHTML = '';
         return;
       }
-      status.textContent = isGasEnv ? '' : '📱 この端末のランキング（オフライン対応）';
+      status.textContent = isCloud
+        ? '☁️ スプレッドシート連動（みんな共通ランキング）'
+        : '📱 この端末のランキング（オフライン対応）';
       const medals = ['🥇', '🥈', '🥉'];
       ul.innerHTML = list.map((item, idx) => {
         const cls = idx === 0 ? 'top1' : idx === 1 ? 'top2' : idx === 2 ? 'top3' : '';
@@ -2512,22 +2587,7 @@
       btn.disabled = true;
       status.textContent = '📡 ステージを保存中...';
 
-      if (isGasEnv) {
-        google.script.run
-          .withSuccessHandler(function(updatedStages) {
-            stages = updatedStages;
-            renderStageList();
-            refreshEditorStageSelect();
-            btn.disabled = false;
-            sfx.clear();
-            status.textContent = '✅ スプレッドシートに保存しました！';
-          })
-          .withFailureHandler(function() {
-            btn.disabled = false;
-            status.textContent = '⚠️ 保存に失敗しました。もう一度試してください';
-          })
-          .saveStage(obj);
-      } else {
+      const saveLocalStage = (msgText) => {
         if (obj.id > 0) {
           const idx = stages.findIndex(s => s.id === obj.id);
           if (idx >= 0) stages[idx] = obj;
@@ -2544,7 +2604,42 @@
         document.getElementById('btnDeleteStage').style.display = 'inline-block';
         btn.disabled = false;
         sfx.clear();
-        status.textContent = '✅ この端末にステージを保存しました！';
+        status.textContent = msgText;
+      };
+
+      if (isGasEnv) {
+        google.script.run
+          .withSuccessHandler(function(updatedStages) {
+            stages = updatedStages;
+            renderStageList();
+            refreshEditorStageSelect();
+            btn.disabled = false;
+            sfx.clear();
+            status.textContent = '✅ スプレッドシートに保存しました！';
+          })
+          .withFailureHandler(function() {
+            btn.disabled = false;
+            status.textContent = '⚠️ 保存に失敗しました。もう一度試してください';
+          })
+          .saveStage(obj);
+      } else if (GAS_API_URL) {
+        callGasApiPost({ action: 'saveStage', payload: obj })
+          .then(data => {
+            if (data && data.ok && Array.isArray(data.stages)) {
+              stages = data.stages;
+              localStorage.setItem('moon_cmd_custom_stages', JSON.stringify(stages));
+              renderStageList();
+              refreshEditorStageSelect();
+              btn.disabled = false;
+              sfx.clear();
+              status.textContent = '✅ スプレッドシート（全端末共通）に保存しました！';
+            } else {
+              throw new Error('saveStage failed');
+            }
+          })
+          .catch(() => saveLocalStage('📱 オフラインのため、この端末に保存しました！'));
+      } else {
+        saveLocalStage('✅ この端末にステージを保存しました！');
       }
     }
 
@@ -2558,6 +2653,15 @@
       const status = document.getElementById('edStatus');
       status.textContent = '🗑️ 削除中...';
 
+      const deleteLocal = () => {
+        stages = stages.filter(s => s.id !== edEditingId);
+        localStorage.setItem('moon_cmd_custom_stages', JSON.stringify(stages));
+        renderStageList();
+        refreshEditorStageSelect();
+        initNewEditorStage(5);
+        status.textContent = '🗑️ ステージを削除しました';
+      };
+
       if (isGasEnv) {
         google.script.run
           .withSuccessHandler(function(updatedStages) {
@@ -2568,13 +2672,23 @@
             status.textContent = '🗑️ ステージを削除しました';
           })
           .deleteStage(edEditingId);
+      } else if (GAS_API_URL) {
+        callGasApiPost({ action: 'deleteStage', stageId: edEditingId })
+          .then(data => {
+            if (data && data.ok && Array.isArray(data.stages)) {
+              stages = data.stages;
+              localStorage.setItem('moon_cmd_custom_stages', JSON.stringify(stages));
+              renderStageList();
+              refreshEditorStageSelect();
+              initNewEditorStage(5);
+              status.textContent = '🗑️ スプレッドシートからステージを削除しました';
+            } else {
+              throw new Error('delete failed');
+            }
+          })
+          .catch(deleteLocal);
       } else {
-        stages = stages.filter(s => s.id !== edEditingId);
-        localStorage.setItem('moon_cmd_custom_stages', JSON.stringify(stages));
-        renderStageList();
-        refreshEditorStageSelect();
-        initNewEditorStage(5);
-        status.textContent = '🗑️ ステージを削除しました';
+        deleteLocal();
       }
     }
 
