@@ -244,6 +244,53 @@
       line-height: 1.5;
     }
 
+    /* 地球⇔月 電波送信プログレス演出 */
+    .uplink-box {
+      display: none;
+      width: 82%;
+      max-width: 280px;
+      margin-bottom: 12px;
+    }
+
+    .uplink-box.show { display: block; }
+
+    .uplink-icons {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 1.45rem;
+      margin-bottom: 6px;
+    }
+
+    .uplink-bar {
+      width: 100%;
+      height: 10px;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+    }
+
+    .uplink-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #38bdf8, #34d399, #fbbf24);
+      transition: width 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* クリア時の星ポップイン演出 */
+    @keyframes starPop {
+      0% { transform: scale(0) rotate(-35deg); opacity: 0; }
+      65% { transform: scale(1.35) rotate(8deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+
+    .star-pop {
+      display: inline-block;
+      opacity: 0;
+      animation: starPop 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
     /* プログラム（命令列）パネル */
     .program-panel {
       width: 100%;
@@ -766,6 +813,10 @@
         <div class="canvas-wrap">
           <canvas id="mapCanvas" width="480" height="480"></canvas>
           <div class="overlay-msg" id="mapOverlay">
+            <div class="uplink-box" id="uplinkBox">
+              <div class="uplink-icons"><span>🌏</span><span style="font-size:0.75rem;color:#38bdf8;font-weight:800;">384,400 km</span><span>🌕</span></div>
+              <div class="uplink-bar"><div class="uplink-fill" id="uplinkFill"></div></div>
+            </div>
             <div class="overlay-title" id="ovTitle">📡 地球から電波送信中...</div>
             <div class="overlay-sub" id="ovSub">38万km先の月面探査機にプログラムを送っています</div>
             <button class="primary-btn" id="ovBtn" style="display:none;" onclick="closeOverlayAndRetry()">🔧 プログラムを直す</button>
@@ -1012,7 +1063,12 @@
     const sfx = {
       add: () => tone(580, 0.06, 'sine', 0.1),
       del: () => tone(320, 0.06, 'triangle', 0.08),
-      send: () => { tone(520, 0.08); setTimeout(() => tone(780, 0.12), 90); },
+      start: () => {
+        [440, 554, 659, 880].forEach((f, i) => setTimeout(() => tone(f, 0.12, 'triangle', 0.11), i * 65));
+      },
+      send: () => {
+        [520, 680, 920].forEach((f, i) => setTimeout(() => tone(f, 0.09, 'sine', 0.11), i * 80));
+      },
       step: () => tone(420, 0.07, 'triangle', 0.1),
       jump: () => {
         if (!soundEnabled) return;
@@ -1037,7 +1093,10 @@
       },
       fail: () => { tone(180, 0.2, 'sawtooth', 0.14); setTimeout(() => tone(110, 0.25, 'sawtooth', 0.14), 110); },
       clear: () => {
-        [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.16, 'triangle', 0.15), i * 100));
+        [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => {
+          const delay = i < 4 ? i * 85 : 360 + (i - 4) * 110;
+          setTimeout(() => tone(f, i === 6 ? 0.35 : 0.16, 'triangle', 0.16), delay);
+        });
       }
     };
 
@@ -1053,6 +1112,8 @@
     function showScreen(id) {
       document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
       document.getElementById(id).classList.add('active');
+      if (id === 'screenGame') startRenderLoop();
+      else stopRenderLoop();
     }
 
     // =========================================
@@ -1136,6 +1197,96 @@
     let lastClearResult = null;
     let isTestPlay = false;
 
+    // リアル演出用（タイヤ跡・パーティクル・画面揺れ・バナー・月面テクスチャ）
+    let tracks = [];
+    let particles = [];
+    let shakeUntil = 0;
+    let bannerAnim = null; // { title, sub, color, start, duration }
+    let renderRafId = null;
+    let lastRenderTime = 0;
+
+    // 背景の星＆月面の細かな砂粒（固定シード風に初期化）
+    const bgStars = Array.from({ length: 40 }, () => ({
+      x: Math.random() * CW, y: Math.random() * CH, r: Math.random() * 1.4 + 0.5, p: Math.random() * 6.28
+    }));
+    const moonDust = Array.from({ length: 90 }, () => ({
+      x: Math.random() * CW, y: Math.random() * CH, r: Math.random() * 2.2 + 0.6, a: Math.random() * 0.14 + 0.04
+    }));
+
+    function startRenderLoop() {
+      if (renderRafId) return;
+      lastRenderTime = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, (now - lastRenderTime) / 1000);
+        lastRenderTime = now;
+        updateParticles(dt);
+        drawMap(now);
+        renderRafId = requestAnimationFrame(loop);
+      }
+      renderRafId = requestAnimationFrame(loop);
+    }
+
+    function stopRenderLoop() {
+      if (renderRafId) {
+        cancelAnimationFrame(renderRafId);
+        renderRafId = null;
+      }
+    }
+
+    function gridToCanvas(gx, gy) {
+      const pad = 16;
+      const cellSize = Math.min((CW - pad * 2) / gridCols, (CH - pad * 2) / gridRows);
+      const offX = (CW - cellSize * gridCols) / 2;
+      const offY = (CH - cellSize * gridRows) / 2;
+      return {
+        x: offX + (gx + 0.5) * cellSize,
+        y: offY + (gy + 0.5) * cellSize,
+        cellSize
+      };
+    }
+
+    function spawnParticles(gx, gy, color, count, speed = 130, shape = 'circle') {
+      const pos = gridToCanvas(gx, gy);
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (0.35 + Math.random() * 0.85) * speed;
+        particles.push({
+          x: pos.x + (Math.random() - 0.5) * 12,
+          y: pos.y + (Math.random() - 0.5) * 12,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          color: Array.isArray(color) ? color[i % color.length] : color,
+          life: 0.45 + Math.random() * 0.45,
+          maxLife: 0.9,
+          size: shape === 'rect' ? (4 + Math.random() * 4) : (2.5 + Math.random() * 3.5),
+          shape
+        });
+      }
+    }
+
+    function spawnRing(gx, gy, color) {
+      const pos = gridToCanvas(gx, gy);
+      particles.push({
+        x: pos.x, y: pos.y, vx: 0, vy: 0,
+        color, life: 0.65, maxLife: 0.65, size: 10, shape: 'ring'
+      });
+    }
+
+    function triggerBanner(title, sub, color = '#38bdf8', duration = 1100) {
+      bannerAnim = { title, sub, color, start: performance.now(), duration };
+    }
+
+    function updateParticles(dt) {
+      for (const p of particles) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.shape === 'rect') p.vy += 120 * dt; // 紙吹雪は少し重力で落ちる
+        if (p.shape === 'ring') p.size += 160 * dt;
+        p.life -= dt;
+      }
+      particles = particles.filter(p => p.life > 0);
+    }
+
     function openStage(idx, customStageObj = null) {
       isTestPlay = !!customStageObj;
       currentStageIdx = idx;
@@ -1164,13 +1315,23 @@
       document.getElementById('hdrStagePar').textContent = `目標：${st.par}コマンド以内`;
 
       commands = [];
+      particles = [];
       resetRoverToStart();
       updateGemHeader();
       renderProgramSlots();
       hideOverlay();
       setControlsEnabled(true);
       showScreen('screenGame');
-      drawMap();
+
+      // ミッション開始の派手なHUD演出！
+      sfx.start();
+      spawnRing(startPos.x, startPos.y, '#38bdf8');
+      triggerBanner(
+        isTestPlay ? '🧪 TEST MISSION' : `🛰️ MISSION 0${st.id}`,
+        st.name,
+        '#38bdf8',
+        1250
+      );
     }
 
     function updateGemHeader() {
@@ -1189,6 +1350,7 @@
 
     function resetRoverToStart() {
       collectedGems = new Set();
+      tracks = [];
       rover.x = startPos.x;
       rover.y = startPos.y;
       rover.dir = startPos.dir;
@@ -1257,10 +1419,25 @@
       });
     }
 
-    function showOverlay(title, sub, showRetryBtn) {
+    function showOverlay(title, sub, showRetryBtn, showUplink = false) {
       document.getElementById('ovTitle').textContent = title;
       document.getElementById('ovSub').textContent = sub;
       document.getElementById('ovBtn').style.display = showRetryBtn ? 'inline-block' : 'none';
+      const uplinkBox = document.getElementById('uplinkBox');
+      const uplinkFill = document.getElementById('uplinkFill');
+      if (showUplink) {
+        uplinkBox.classList.add('show');
+        uplinkFill.style.transition = 'none';
+        uplinkFill.style.width = '0%';
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            uplinkFill.style.transition = 'width 0.72s cubic-bezier(0.22, 1, 0.36, 1)';
+            uplinkFill.style.width = '100%';
+          });
+        });
+      } else {
+        uplinkBox.classList.remove('show');
+      }
       document.getElementById('mapOverlay').classList.add('show');
     }
 
@@ -1301,11 +1478,12 @@
       drawMap();
       sfx.send();
 
-      // 電波送信演出
-      showOverlay('📡 地球から月へ送信中...', '38万km先の月面探査機にプログラムが届きます！', false);
-      await waitMs(750);
+      // 電波送信演出（地球→月プログレスバー付き！）
+      showOverlay('📡 地球から月へ送信中...', '38万km先の月面探査機にプログラムを転送しています！', false, true);
+      await waitMs(820);
       if (!isRunning) return;
       hideOverlay();
+      spawnRing(rover.x, rover.y, '#38bdf8');
 
       for (let i = 0; i < commands.length; i++) {
         if (!isRunning) return;
@@ -1317,12 +1495,12 @@
           const fromA = rover.drawAngle;
           rover.dir = (rover.dir + 3) % 4;
           sfx.turn();
-          await animateRover(rover.x, rover.y, rover.x, rover.y, fromA, fromA - Math.PI / 2, 260);
+          await animateRover(rover.x, rover.y, rover.x, rover.y, fromA, fromA - Math.PI / 2, 240);
         } else if (cmd === 'R') {
           const fromA = rover.drawAngle;
           rover.dir = (rover.dir + 1) % 4;
           sfx.turn();
-          await animateRover(rover.x, rover.y, rover.x, rover.y, fromA, fromA + Math.PI / 2, 260);
+          await animateRover(rover.x, rover.y, rover.x, rover.y, fromA, fromA + Math.PI / 2, 240);
         } else if (cmd === 'F' || cmd === 'J') {
           const dist = cmd === 'J' ? 2 : 1;
           const nx = rover.x + DX[rover.dir] * dist;
@@ -1331,6 +1509,8 @@
           // マップ外チェック
           if (nx < 0 || nx >= gridCols || ny < 0 || ny >= gridRows) {
             sfx.fail();
+            shakeUntil = performance.now() + 340;
+            spawnParticles(rover.x, rover.y, ['#f87171', '#fbbf24'], 18, 150);
             showOverlay('💥 コースアウト！', '月面エリアの外に出てしまった！命令を見直して再挑戦しよう！', true);
             return;
           }
@@ -1339,21 +1519,28 @@
           const fromX = rover.x, fromY = rover.y;
           if (cmd === 'J') {
             sfx.jump();
+            spawnParticles(fromX, fromY, '#94a3b8', 8, 70); // 離陸時の月面砂埃
             await animateRover(fromX, fromY, nx, ny, rover.drawAngle, rover.drawAngle, 440, true);
+            spawnParticles(nx, ny, '#cbd5e1', 12, 95); // 着地時の月面砂埃！
           } else {
             sfx.step();
-            await animateRover(fromX, fromY, nx, ny, rover.drawAngle, rover.drawAngle, 320, false);
+            tracks.push({ x0: fromX, y0: fromY, x1: nx, y1: ny }); // タイヤ跡を残す！
+            await animateRover(fromX, fromY, nx, ny, rover.drawAngle, rover.drawAngle, 300, false);
           }
           rover.x = nx;
           rover.y = ny;
 
           if (cell === 'R') {
             sfx.fail();
+            shakeUntil = performance.now() + 360;
+            spawnParticles(nx, ny, ['#f87171', '#fbbf24', '#94a3b8'], 24, 170);
             showOverlay('🪨 ガシャン！岩にぶつかった！', '岩をよけるか、🦘ジャンプで飛びこえてみよう！', true);
             return;
           }
           if (cell === 'C') {
             sfx.fail();
+            shakeUntil = performance.now() + 360;
+            spawnParticles(nx, ny, ['#94a3b8', '#475569'], 20, 140);
             showOverlay('🕳️ クレーターに落ちた！', '穴をよけるか、🦘ジャンプで飛びこえてみよう！', true);
             return;
           }
@@ -1362,25 +1549,44 @@
             if (!collectedGems.has(key)) {
               collectedGems.add(key);
               updateGemHeader();
-              if (collectedGems.size === totalGems) sfx.unlock();
-              else sfx.gem();
-              drawMap();
+              spawnParticles(nx, ny, ['#fbbf24', '#fef08a', '#38bdf8'], 20, 140);
+              if (collectedGems.size === totalGems) {
+                sfx.unlock();
+                // ゴールを探して緑の解放リングを出す！
+                for (let gy = 0; gy < gridRows; gy++) {
+                  for (let gx = 0; gx < gridCols; gx++) {
+                    if (gridData[gy][gx] === 'G') {
+                      spawnRing(gx, gy, '#34d399');
+                      spawnParticles(gx, gy, ['#34d399', '#6ee7b7'], 16, 120);
+                    }
+                  }
+                }
+                triggerBanner('🔓 GOAL UNLOCKED!', 'ゴールのカギが開いたよ！', '#34d399', 1000);
+              } else {
+                sfx.gem();
+              }
             }
           }
           if (cell === 'G') {
             if (collectedGems.size < totalGems) {
               sfx.fail();
+              shakeUntil = performance.now() + 250;
               const remain = totalGems - collectedGems.size;
               showOverlay('🔒 ゴールにカギがかかっている！', `まだ✨結晶があと ${remain} こ残っているよ！ぜんぶ回収してからゴールしよう！`, true);
               return;
             }
+            // ド派手なクリア花火＆紙吹雪演出！
             sfx.clear();
-            await waitMs(350);
+            spawnRing(nx, ny, '#fbbf24');
+            spawnRing(nx, ny, '#38bdf8');
+            spawnParticles(nx, ny, ['#fbbf24', '#38bdf8', '#34d399', '#f472b6', '#a78bfa'], 55, 220, 'rect');
+            triggerBanner('🎉 MISSION COMPLETE!', '月の氷を発見しました！', '#fbbf24', 1400);
+            await waitMs(1250);
             onStageClear();
             return;
           }
         }
-        await waitMs(90);
+        await waitMs(80);
       }
 
       // ゴールに届かなかった場合
@@ -1449,7 +1655,13 @@
       };
 
       document.getElementById('resStageName').textContent = `ステージ ${st.id} クリア！`;
-      document.getElementById('resStars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+      let starsHtml = '';
+      for (let i = 0; i < 3; i++) {
+        const ch = i < stars ? '★' : '☆';
+        const col = i < stars ? '#fbbf24' : '#475569';
+        starsHtml += `<span class="star-pop" style="animation-delay:${i * 0.16}s; color:${col};">${ch}</span>`;
+      }
+      document.getElementById('resStars').innerHTML = starsHtml;
       document.getElementById('resScore').textContent = totalScore;
       document.getElementById('resBreakdown').textContent =
         `使った命令：${used}個（目標 ${st.par}個） ／ 💎結晶：${gems}個`;
@@ -1474,16 +1686,54 @@
     }
 
     // =========================================
-    // Canvas マップ＆ローバー描画
+    // Canvas マップ＆ローバー描画（リアル月面＆リッチ演出）
     // =========================================
-    function drawMap() {
-      ctx.fillStyle = '#0f172a';
+    function drawMap(now = performance.now()) {
+      ctx.save();
+
+      // 衝突時のスクリーンシェイク
+      if (now < shakeUntil) {
+        const intensity = ((shakeUntil - now) / 360) * 9;
+        ctx.translate((Math.random() - 0.5) * intensity, (Math.random() - 0.5) * intensity);
+      }
+
+      // 深宇宙の背景＋またたく星
+      ctx.fillStyle = '#070b18';
       ctx.fillRect(0, 0, CW, CH);
+      for (const st of bgStars) {
+        const alpha = 0.25 + 0.35 * Math.sin(now * 0.002 + st.p);
+        ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       const pad = 16;
       const cellSize = Math.min((CW - pad * 2) / gridCols, (CH - pad * 2) / gridRows);
       const offX = (CW - cellSize * gridCols) / 2;
       const offY = (CH - cellSize * gridRows) / 2;
+
+      // 月面フィールドの台座（レゴリス質感）
+      const fieldW = cellSize * gridCols;
+      const fieldH = cellSize * gridRows;
+      const bgGrad = ctx.createLinearGradient(offX, offY, offX + fieldW, offY + fieldH);
+      bgGrad.addColorStop(0, '#273244');
+      bgGrad.addColorStop(1, '#1a2232');
+      ctx.fillStyle = bgGrad;
+      drawRoundRect(ctx, offX - 4, offY - 4, fieldW + 8, fieldH + 8, 12);
+      ctx.fill();
+
+      // 月面の細かな砂粒テクスチャ
+      for (const d of moonDust) {
+        if (d.x > offX && d.x < offX + fieldW && d.y > offY && d.y < offY + fieldH) {
+          ctx.fillStyle = `rgba(226, 232, 240, ${d.a})`;
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);
 
       for (let y = 0; y < gridRows; y++) {
         for (let x = 0; x < gridCols; x++) {
@@ -1491,35 +1741,43 @@
           const cy = offY + y * cellSize;
           const cell = gridData[y][x];
 
-          // マス背景
-          ctx.fillStyle = (x + y) % 2 === 0 ? '#1e293b' : '#243247';
-          drawRoundRect(ctx, cx + 2, cy + 2, cellSize - 4, cellSize - 4, 8);
+          // マス背景（月面の自然なグリッド）
+          ctx.fillStyle = (x + y) % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.08)';
+          drawRoundRect(ctx, cx + 2, cy + 2, cellSize - 4, cellSize - 4, 7);
           ctx.fill();
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
 
           const midX = cx + cellSize / 2;
           const midY = cy + cellSize / 2;
 
           if (cell === 'S') {
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
             drawRoundRect(ctx, cx + 4, cy + 4, cellSize - 8, cellSize - 8, 8);
             ctx.fill();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
             ctx.fillStyle = '#38bdf8';
-            ctx.font = `bold ${Math.floor(cellSize * 0.22)}px sans-serif`;
+            ctx.font = `bold ${Math.max(8, Math.floor(cellSize * 0.2))}px sans-serif`;
             ctx.textAlign = 'center';
-            ctx.fillText('START', midX, cy + cellSize - 8);
+            ctx.fillText('BASE', midX, cy + cellSize - Math.max(4, cellSize * 0.08));
           } else if (cell === 'G') {
-            // ゴール：月の氷（未回収の結晶がある間は🔒ロック表示）
+            // ゴール：月の氷（脈打つ光＋未回収時は🔒ロック）
             const locked = collectedGems.size < totalGems;
             ctx.save();
-            ctx.fillStyle = locked ? 'rgba(148, 163, 184, 0.16)' : 'rgba(52, 211, 153, 0.28)';
+            ctx.fillStyle = locked
+              ? 'rgba(148, 163, 184, 0.14)'
+              : `rgba(52, 211, 153, ${(0.18 + pulse * 0.18).toFixed(2)})`;
             ctx.beginPath();
-            ctx.arc(midX, midY, cellSize * 0.4, 0, Math.PI * 2);
+            ctx.arc(midX, midY, cellSize * (0.36 + (locked ? 0 : pulse * 0.06)), 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.translate(midX, midY);
+            ctx.translate(midX, midY - (locked ? 0 : pulse * 2.5));
             ctx.fillStyle = locked ? '#64748b' : '#38bdf8';
             ctx.shadowColor = locked ? 'transparent' : '#38bdf8';
-            ctx.shadowBlur = locked ? 0 : 12;
+            ctx.shadowBlur = locked ? 0 : (10 + pulse * 10);
             const r = cellSize * 0.28;
             ctx.beginPath();
             ctx.moveTo(0, -r);
@@ -1528,48 +1786,89 @@
             ctx.lineTo(-r * 0.8, 0);
             ctx.closePath();
             ctx.fill();
+            if (!locked) {
+              ctx.fillStyle = '#e0f2fe';
+              ctx.beginPath();
+              ctx.moveTo(0, -r * 0.55);
+              ctx.lineTo(r * 0.4, 0);
+              ctx.lineTo(0, r * 0.55);
+              ctx.lineTo(-r * 0.4, 0);
+              ctx.closePath();
+              ctx.fill();
+            }
             ctx.restore();
 
             ctx.fillStyle = locked ? '#fbbf24' : '#6ee7b7';
-            ctx.font = `bold ${Math.max(9, Math.floor(cellSize * 0.22))}px sans-serif`;
+            ctx.font = `bold ${Math.max(9, Math.floor(cellSize * 0.2))}px sans-serif`;
             ctx.textAlign = 'center';
             ctx.fillText(locked ? '🔒LOCK' : 'GOAL', midX, cy + cellSize - Math.max(3, cellSize * 0.08));
           } else if (cell === 'R') {
-            // 岩
-            ctx.fillStyle = '#64748b';
+            // 立体的な月面岩（右下に影＋左上に太陽光ハイライト）
+            const rr = cellSize * 0.32;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
             ctx.beginPath();
-            ctx.arc(midX, midY, cellSize * 0.32, 0, Math.PI * 2);
+            ctx.ellipse(midX + rr * 0.24, midY + rr * 0.28, rr * 0.95, rr * 0.72, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            const rockGrad = ctx.createRadialGradient(midX - rr * 0.35, midY - rr * 0.35, rr * 0.1, midX, midY, rr);
+            rockGrad.addColorStop(0, '#cbd5e1');
+            rockGrad.addColorStop(0.55, '#64748b');
+            rockGrad.addColorStop(1, '#334155');
+            ctx.fillStyle = rockGrad;
+            ctx.beginPath();
+            ctx.moveTo(midX - rr * 0.85, midY + rr * 0.2);
+            ctx.lineTo(midX - rr * 0.55, midY - rr * 0.75);
+            ctx.lineTo(midX + rr * 0.25, midY - rr * 0.9);
+            ctx.lineTo(midX + rr * 0.9, midY - rr * 0.2);
+            ctx.lineTo(midX + rr * 0.65, midY + rr * 0.75);
+            ctx.lineTo(midX - rr * 0.35, midY + rr * 0.85);
+            ctx.closePath();
             ctx.fill();
             ctx.strokeStyle = '#94a3b8';
-            ctx.lineWidth = 3;
+            ctx.lineWidth = 1.5;
             ctx.stroke();
-            ctx.fillStyle = '#475569';
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
             ctx.beginPath();
-            ctx.arc(midX - 6, midY - 4, cellSize * 0.09, 0, Math.PI * 2);
-            ctx.arc(midX + 7, midY + 5, cellSize * 0.07, 0, Math.PI * 2);
+            ctx.arc(midX + rr * 0.15, midY + rr * 0.1, rr * 0.22, 0, Math.PI * 2);
             ctx.fill();
           } else if (cell === 'C') {
-            // クレーター（穴）
-            ctx.fillStyle = '#090d16';
+            // すり鉢状のリアルクレーター
+            const cr = cellSize * 0.36;
+            ctx.fillStyle = '#475569';
             ctx.beginPath();
-            ctx.ellipse(midX, midY, cellSize * 0.34, cellSize * 0.26, 0, 0, Math.PI * 2);
+            ctx.ellipse(midX, midY, cr, cr * 0.78, 0, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = '#475569';
-            ctx.lineWidth = 3;
-            ctx.stroke();
+
+            const cGrad = ctx.createRadialGradient(midX + cr * 0.2, midY + cr * 0.2, cr * 0.1, midX, midY, cr * 0.9);
+            cGrad.addColorStop(0, '#020617');
+            cGrad.addColorStop(0.75, '#0f172a');
+            cGrad.addColorStop(1, '#334155');
+            ctx.fillStyle = cGrad;
+            ctx.beginPath();
+            ctx.ellipse(midX, midY, cr * 0.84, cr * 0.64, 0, 0, Math.PI * 2);
+            ctx.fill();
           } else if (cell === 'E' && !collectedGems.has(x + ',' + y)) {
-            // エネルギー結晶
+            // 脈打つエネルギー結晶
             ctx.save();
-            ctx.translate(midX, midY);
+            ctx.translate(midX, midY - pulse * 2.5);
             ctx.fillStyle = '#fbbf24';
             ctx.shadowColor = '#fbbf24';
-            ctx.shadowBlur = 10;
-            const r = cellSize * 0.2;
+            ctx.shadowBlur = 8 + pulse * 10;
+            const r = cellSize * (0.19 + pulse * 0.03);
             ctx.beginPath();
             ctx.moveTo(0, -r);
-            ctx.lineTo(r, 0);
+            ctx.lineTo(r * 0.85, 0);
             ctx.lineTo(0, r);
-            ctx.lineTo(-r, 0);
+            ctx.lineTo(-r * 0.85, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#fef9c3';
+            ctx.beginPath();
+            ctx.moveTo(0, -r * 0.5);
+            ctx.lineTo(r * 0.4, 0);
+            ctx.lineTo(0, r * 0.5);
+            ctx.lineTo(-r * 0.4, 0);
             ctx.closePath();
             ctx.fill();
             ctx.restore();
@@ -1577,55 +1876,168 @@
         }
       }
 
-      // ローバー描画（ジャンプ中は影＋拡大＆浮き上がり演出！）
+      // ローバーのタイヤ跡（月面の砂に残る轍！）
+      if (tracks.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+        ctx.lineWidth = Math.max(2, cellSize * 0.07);
+        ctx.setLineDash([4, 4]);
+        for (const tr of tracks) {
+          const p0x = offX + (tr.x0 + 0.5) * cellSize;
+          const p0y = offY + (tr.y0 + 0.5) * cellSize;
+          const p1x = offX + (tr.x1 + 0.5) * cellSize;
+          const p1y = offY + (tr.y1 + 0.5) * cellSize;
+          const horiz = Math.abs(p1x - p0x) > Math.abs(p1y - p0y);
+          const d = cellSize * 0.2;
+          ctx.beginPath();
+          if (horiz) {
+            ctx.moveTo(p0x, p0y - d); ctx.lineTo(p1x, p1y - d);
+            ctx.moveTo(p0x, p0y + d); ctx.lineTo(p1x, p1y + d);
+          } else {
+            ctx.moveTo(p0x - d, p0y); ctx.lineTo(p1x - d, p1y);
+            ctx.moveTo(p0x + d, p0y); ctx.lineTo(p1x + d, p1y);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // ローバー描画（ヘッドライト＋金属感＋ジャンプ時の影＆浮き上がり！）
       const rx = offX + (rover.drawX + 0.5) * cellSize;
       const ry = offY + (rover.drawY + 0.5) * cellSize;
       const s = cellSize * 0.34;
       const jumpH = rover.drawJump || 0;
 
-      if (jumpH > 0.02) {
-        ctx.save();
-        ctx.fillStyle = `rgba(0, 0, 0, ${0.42 * (1 - jumpH * 0.3)})`;
-        ctx.beginPath();
-        ctx.ellipse(rx, ry + s * 0.55, s * (0.85 - jumpH * 0.2), s * (0.42 - jumpH * 0.1), 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
+      // 影（接地時はうっすら、ジャンプ時は大きく離れる）
+      ctx.save();
+      ctx.fillStyle = `rgba(0, 0, 0, ${jumpH > 0.02 ? (0.44 * (1 - jumpH * 0.3)) : 0.32})`;
+      ctx.beginPath();
+      ctx.ellipse(rx + 3, ry + s * (jumpH > 0.02 ? 0.55 : 0.25), s * (0.9 - jumpH * 0.2), s * (0.62 - jumpH * 0.15), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
       ctx.save();
-      ctx.translate(rx, ry - jumpH * cellSize * 0.42);
-      ctx.scale(1 + jumpH * 0.38, 1 + jumpH * 0.38);
+      ctx.translate(rx, ry - jumpH * cellSize * 0.44);
+      ctx.scale(1 + jumpH * 0.4, 1 + jumpH * 0.4);
       ctx.rotate(rover.drawAngle); // 東(右)が基準(0)
 
-      // タイヤ
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(-s * 0.75, -s * 0.95, s * 0.55, s * 0.28);
-      ctx.fillRect(s * 0.2, -s * 0.95, s * 0.55, s * 0.28);
-      ctx.fillRect(-s * 0.75, s * 0.67, s * 0.55, s * 0.28);
-      ctx.fillRect(s * 0.2, s * 0.67, s * 0.55, s * 0.28);
+      // 前方ヘッドライト（探査センサー光）
+      const beamGrad = ctx.createLinearGradient(s * 0.7, 0, s * 2.5, 0);
+      beamGrad.addColorStop(0, 'rgba(56, 189, 248, 0.32)');
+      beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(s * 0.7, -s * 0.35);
+      ctx.lineTo(s * 2.5, -s * 0.95);
+      ctx.lineTo(s * 2.5, s * 0.95);
+      ctx.lineTo(s * 0.7, s * 0.35);
+      ctx.closePath();
+      ctx.fill();
 
-      // 本体
-      ctx.fillStyle = '#f8fafc';
+      // タイヤ（4輪）
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-s * 0.78, -s * 0.98, s * 0.58, s * 0.3);
+      ctx.fillRect(s * 0.2, -s * 0.98, s * 0.58, s * 0.3);
+      ctx.fillRect(-s * 0.78, s * 0.68, s * 0.58, s * 0.3);
+      ctx.fillRect(s * 0.2, s * 0.68, s * 0.58, s * 0.3);
+
+      // 本体（金属グラデーション）
+      const bodyGrad = ctx.createLinearGradient(-s, -s, s, s);
+      bodyGrad.addColorStop(0, '#ffffff');
+      bodyGrad.addColorStop(1, '#cbd5e1');
+      ctx.fillStyle = bodyGrad;
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2;
       drawRoundRect(ctx, -s * 0.85, -s * 0.7, s * 1.7, s * 1.4, 7);
       ctx.fill();
       ctx.stroke();
 
-      // ソーラーパネル
-      ctx.fillStyle = '#1d4ed8';
-      ctx.fillRect(-s * 0.65, -s * 0.45, s * 0.8, s * 0.9);
+      // ソーラーパネル（格子線入り）
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(-s * 0.65, -s * 0.45, s * 0.82, s * 0.9);
+      ctx.strokeStyle = '#60a5fa';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-s * 0.65, -s * 0.45, s * 0.82, s * 0.9);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.24, -s * 0.45); ctx.lineTo(-s * 0.24, s * 0.45);
+      ctx.moveTo(-s * 0.65, 0); ctx.lineTo(s * 0.17, 0);
+      ctx.stroke();
 
-      // 前方カメラ＆向き矢印（進行方向がはっきりわかる！）
+      // カメラ＆点滅する通信LED
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(s * 0.28, -s * 0.45, s * 0.35, s * 0.9);
+      ctx.fillStyle = Math.floor(now / 450) % 2 === 0 ? '#34d399' : '#059669';
+      ctx.beginPath();
+      ctx.arc(-s * 0.5, -s * 0.55, Math.max(2, s * 0.12), 0, Math.PI * 2);
+      ctx.fill();
+
+      // 進行方向矢印
       ctx.fillStyle = '#34d399';
       ctx.beginPath();
-      ctx.moveTo(s * 1.15, 0);
+      ctx.moveTo(s * 1.18, 0);
       ctx.lineTo(s * 0.72, -s * 0.38);
       ctx.lineTo(s * 0.72, s * 0.38);
       ctx.closePath();
       ctx.fill();
+
+      ctx.restore();
+
+      // パーティクル＆衝撃波リング描画
+      for (const p of particles) {
+        const a = Math.max(0, Math.min(1, p.life / p.maxLife));
+        ctx.save();
+        ctx.globalAlpha = a;
+        if (p.shape === 'ring') {
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 4 * a;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (p.shape === 'rect') {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.life * 8);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+        } else {
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // ミッション開始 / ゴール解放 / クリア の派手なバナー演出
+      if (bannerAnim) {
+        const elapsed = now - bannerAnim.start;
+        if (elapsed > bannerAnim.duration) {
+          bannerAnim = null;
+        } else {
+          const t = elapsed / bannerAnim.duration;
+          const alpha = t < 0.15 ? (t / 0.15) : (t > 0.8 ? (1 - t) / 0.2 : 1);
+          const scale = t < 0.18 ? (0.7 + (t / 0.18) * 0.3) : 1;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+          ctx.translate(CW / 2, CH / 2);
+          ctx.scale(scale, scale);
+
+          ctx.fillStyle = 'rgba(7, 11, 24, 0.86)';
+          drawRoundRect(ctx, -195, -46, 390, 92, 16);
+          ctx.fill();
+          ctx.strokeStyle = bannerAnim.color;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          ctx.fillStyle = bannerAnim.color;
+          ctx.font = '900 26px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(bannerAnim.title, 0, -6);
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 15px sans-serif';
+          ctx.fillText(bannerAnim.sub, 0, 24);
+          ctx.restore();
+        }
+      }
 
       ctx.restore();
     }
