@@ -1271,13 +1271,52 @@
     let renderRafId = null;
     let lastRenderTime = 0;
 
-    // 背景の星＆月面の細かな砂粒（固定シード風に初期化）
+    // 背景の星＆高精細な月面レゴリス（砂地＋小クレーター）オフスクリーンテクスチャ
     const bgStars = Array.from({ length: 40 }, () => ({
       x: Math.random() * CW, y: Math.random() * CH, r: Math.random() * 1.4 + 0.5, p: Math.random() * 6.28
     }));
-    const moonDust = Array.from({ length: 90 }, () => ({
-      x: Math.random() * CW, y: Math.random() * CH, r: Math.random() * 2.2 + 0.6, a: Math.random() * 0.14 + 0.04
-    }));
+    const moonSurfaceCanvas = document.createElement('canvas');
+    moonSurfaceCanvas.width = CW;
+    moonSurfaceCanvas.height = CH;
+    (function buildMoonTexture() {
+      const mctx = moonSurfaceCanvas.getContext('2d');
+      // リアルな月面の灰褐色〜シルバーグレーグラデーション
+      const g = mctx.createRadialGradient(CW * 0.25, CH * 0.2, 40, CW * 0.5, CH * 0.5, CW * 0.85);
+      g.addColorStop(0, '#5a606b');
+      g.addColorStop(0.55, '#434852');
+      g.addColorStop(1, '#2b2f38');
+      mctx.fillStyle = g;
+      mctx.fillRect(0, 0, CW, CH);
+
+      // 背景の大小の自然な月面クレーター（浅い陰影）
+      for (let i = 0; i < 28; i++) {
+        const cx = Math.random() * CW;
+        const cy = Math.random() * CH;
+        const r = 8 + Math.random() * 28;
+        // 太陽は左斜め上：右下に明るい縁、左上に暗い影
+        mctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+        mctx.beginPath();
+        mctx.arc(cx - r * 0.08, cy - r * 0.08, r, 0, Math.PI * 2);
+        mctx.fill();
+        mctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+        mctx.beginPath();
+        mctx.arc(cx + r * 0.07, cy + r * 0.07, r * 0.96, 0, Math.PI * 2);
+        mctx.fill();
+        mctx.fillStyle = 'rgba(58, 63, 73, 0.72)';
+        mctx.beginPath();
+        mctx.arc(cx, cy, r * 0.86, 0, Math.PI * 2);
+        mctx.fill();
+      }
+
+      // レゴリス（月面の細かな砂粒ノイズ）
+      for (let i = 0; i < 2400; i++) {
+        const x = Math.random() * CW;
+        const y = Math.random() * CH;
+        const bright = Math.random() > 0.5;
+        mctx.fillStyle = bright ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.14)';
+        mctx.fillRect(x, y, 1.5, 1.5);
+      }
+    })();
 
     function startRenderLoop() {
       if (renderRafId) return;
@@ -1300,7 +1339,7 @@
     }
 
     function gridToCanvas(gx, gy) {
-      const pad = 16;
+      const pad = 20;
       const cellSize = Math.min((CW - pad * 2) / gridCols, (CH - pad * 2) / gridRows);
       const offX = (CW - cellSize * gridCols) / 2;
       const offY = (CH - cellSize * gridRows) / 2;
@@ -1774,30 +1813,25 @@
         ctx.fill();
       }
 
-      const pad = 16;
+      const pad = 20;
       const cellSize = Math.min((CW - pad * 2) / gridCols, (CH - pad * 2) / gridRows);
       const offX = (CW - cellSize * gridCols) / 2;
       const offY = (CH - cellSize * gridRows) / 2;
 
-      // 月面フィールドの台座（レゴリス質感）
+      // 本物の月面写真風レゴリス背景を描画
       const fieldW = cellSize * gridCols;
       const fieldH = cellSize * gridRows;
-      const bgGrad = ctx.createLinearGradient(offX, offY, offX + fieldW, offY + fieldH);
-      bgGrad.addColorStop(0, '#273244');
-      bgGrad.addColorStop(1, '#1a2232');
-      ctx.fillStyle = bgGrad;
-      drawRoundRect(ctx, offX - 4, offY - 4, fieldW + 8, fieldH + 8, 12);
-      ctx.fill();
+      ctx.save();
+      drawRoundRect(ctx, offX - 4, offY - 4, fieldW + 8, fieldH + 8, 10);
+      ctx.clip();
+      ctx.drawImage(moonSurfaceCanvas, 0, 0, CW, CH);
+      ctx.restore();
 
-      // 月面の細かな砂粒テクスチャ
-      for (const d of moonDust) {
-        if (d.x > offX && d.x < offX + fieldW && d.y > offY && d.y < offY + fieldH) {
-          ctx.fillStyle = `rgba(226, 232, 240, ${d.a})`;
-          ctx.beginPath();
-          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
+      // 月面フィールド外枠（管制モニター風）
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 1.5;
+      drawRoundRect(ctx, offX - 4, offY - 4, fieldW + 8, fieldH + 8, 10);
+      ctx.stroke();
 
       const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);
 
@@ -1807,44 +1841,58 @@
           const cy = offY + y * cellSize;
           const cell = gridData[y][x];
 
-          // マス背景（月面の自然なグリッド）
-          ctx.fillStyle = (x + y) % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.08)';
-          drawRoundRect(ctx, cx + 2, cy + 2, cellSize - 4, cellSize - 4, 7);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+          // 衛星管制モニター風の極細ARグリッド線
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
           ctx.lineWidth = 1;
-          ctx.stroke();
+          ctx.strokeRect(cx, cy, cellSize, cellSize);
 
           const midX = cx + cellSize / 2;
           const midY = cy + cellSize / 2;
 
           if (cell === 'S') {
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
-            drawRoundRect(ctx, cx + 4, cy + 4, cellSize - 8, cellSize - 8, 8);
+            // 着陸ベース（Hパッド風）
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+            drawRoundRect(ctx, cx + 5, cy + 5, cellSize - 10, cellSize - 10, 6);
             ctx.fill();
-            ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
             ctx.lineWidth = 1.5;
+            ctx.setLineDash([5, 3]);
             ctx.stroke();
+            ctx.setLineDash([]);
             ctx.fillStyle = '#38bdf8';
-            ctx.font = `bold ${Math.max(8, Math.floor(cellSize * 0.2))}px sans-serif`;
+            ctx.font = `bold ${Math.max(8, Math.floor(cellSize * 0.18))}px monospace`;
             ctx.textAlign = 'center';
-            ctx.fillText('BASE', midX, cy + cellSize - Math.max(4, cellSize * 0.08));
+            ctx.fillText('LANDING', midX, cy + cellSize - Math.max(4, cellSize * 0.08));
           } else if (cell === 'G') {
-            // ゴール：月の氷（脈打つ光＋未回収時は🔒ロック）
+            // ゴール：月の水氷サンプル＋回転する管制ARターゲット枠
             const locked = collectedGems.size < totalGems;
             ctx.save();
+            ctx.translate(midX, midY);
+
+            // 回転するARターゲットリング
+            ctx.save();
+            ctx.rotate(now * 0.0012);
+            ctx.strokeStyle = locked ? 'rgba(251, 191, 36, 0.55)' : 'rgba(52, 211, 153, 0.85)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.arc(0, 0, cellSize * 0.39, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+
             ctx.fillStyle = locked
-              ? 'rgba(148, 163, 184, 0.14)'
+              ? 'rgba(15, 23, 42, 0.35)'
               : `rgba(52, 211, 153, ${(0.18 + pulse * 0.18).toFixed(2)})`;
             ctx.beginPath();
-            ctx.arc(midX, midY, cellSize * (0.36 + (locked ? 0 : pulse * 0.06)), 0, Math.PI * 2);
+            ctx.arc(0, 0, cellSize * 0.34, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.translate(midX, midY - (locked ? 0 : pulse * 2.5));
+            ctx.translate(0, -(locked ? 0 : pulse * 2.5));
             ctx.fillStyle = locked ? '#64748b' : '#38bdf8';
             ctx.shadowColor = locked ? 'transparent' : '#38bdf8';
             ctx.shadowBlur = locked ? 0 : (10 + pulse * 10);
-            const r = cellSize * 0.28;
+            const r = cellSize * 0.26;
             ctx.beginPath();
             ctx.moveTo(0, -r);
             ctx.lineTo(r * 0.8, 0);
@@ -1865,63 +1913,60 @@
             ctx.restore();
 
             ctx.fillStyle = locked ? '#fbbf24' : '#6ee7b7';
-            ctx.font = `bold ${Math.max(9, Math.floor(cellSize * 0.2))}px sans-serif`;
+            ctx.font = `bold ${Math.max(8, Math.floor(cellSize * 0.19))}px monospace`;
             ctx.textAlign = 'center';
-            ctx.fillText(locked ? '🔒LOCK' : 'GOAL', midX, cy + cellSize - Math.max(3, cellSize * 0.08));
+            ctx.fillText(locked ? '🔒LOCK' : 'TARGET', midX, cy + cellSize - Math.max(3, cellSize * 0.06));
           } else if (cell === 'R') {
-            // 立体的な月面岩（右下に影＋左上に太陽光ハイライト）
-            const rr = cellSize * 0.32;
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+            // リアルな月面の岩（大気がない月特有のクッキリ長い黒影＋太陽光ハイライト）
+            const rr = cellSize * 0.33;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
             ctx.beginPath();
-            ctx.ellipse(midX + rr * 0.24, midY + rr * 0.28, rr * 0.95, rr * 0.72, 0, 0, Math.PI * 2);
+            ctx.ellipse(midX + rr * 0.42, midY + rr * 0.36, rr * 0.98, rr * 0.62, 0.25, 0, Math.PI * 2);
             ctx.fill();
 
-            const rockGrad = ctx.createRadialGradient(midX - rr * 0.35, midY - rr * 0.35, rr * 0.1, midX, midY, rr);
-            rockGrad.addColorStop(0, '#cbd5e1');
-            rockGrad.addColorStop(0.55, '#64748b');
-            rockGrad.addColorStop(1, '#334155');
+            const rockGrad = ctx.createRadialGradient(midX - rr * 0.4, midY - rr * 0.4, rr * 0.08, midX, midY, rr);
+            rockGrad.addColorStop(0, '#e2e8f0');
+            rockGrad.addColorStop(0.45, '#78808d');
+            rockGrad.addColorStop(1, '#262b33');
             ctx.fillStyle = rockGrad;
             ctx.beginPath();
-            ctx.moveTo(midX - rr * 0.85, midY + rr * 0.2);
-            ctx.lineTo(midX - rr * 0.55, midY - rr * 0.75);
-            ctx.lineTo(midX + rr * 0.25, midY - rr * 0.9);
-            ctx.lineTo(midX + rr * 0.9, midY - rr * 0.2);
-            ctx.lineTo(midX + rr * 0.65, midY + rr * 0.75);
-            ctx.lineTo(midX - rr * 0.35, midY + rr * 0.85);
+            ctx.moveTo(midX - rr * 0.88, midY + rr * 0.18);
+            ctx.lineTo(midX - rr * 0.62, midY - rr * 0.72);
+            ctx.lineTo(midX + rr * 0.18, midY - rr * 0.92);
+            ctx.lineTo(midX + rr * 0.92, midY - rr * 0.22);
+            ctx.lineTo(midX + rr * 0.64, midY + rr * 0.78);
+            ctx.lineTo(midX - rr * 0.36, midY + rr * 0.86);
             ctx.closePath();
             ctx.fill();
-            ctx.strokeStyle = '#94a3b8';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
 
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
             ctx.beginPath();
-            ctx.arc(midX + rr * 0.15, midY + rr * 0.1, rr * 0.22, 0, Math.PI * 2);
+            ctx.arc(midX + rr * 0.18, midY + rr * 0.14, rr * 0.24, 0, Math.PI * 2);
             ctx.fill();
           } else if (cell === 'C') {
-            // すり鉢状のリアルクレーター
-            const cr = cellSize * 0.36;
-            ctx.fillStyle = '#475569';
+            // リアルな深い月面クレーター（明るいリム＋真っ黒な底）
+            const cr = cellSize * 0.38;
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.32)';
             ctx.beginPath();
-            ctx.ellipse(midX, midY, cr, cr * 0.78, 0, 0, Math.PI * 2);
+            ctx.ellipse(midX + cr * 0.07, midY + cr * 0.07, cr, cr * 0.82, 0, 0, Math.PI * 2);
             ctx.fill();
 
-            const cGrad = ctx.createRadialGradient(midX + cr * 0.2, midY + cr * 0.2, cr * 0.1, midX, midY, cr * 0.9);
-            cGrad.addColorStop(0, '#020617');
-            cGrad.addColorStop(0.75, '#0f172a');
-            cGrad.addColorStop(1, '#334155');
+            const cGrad = ctx.createRadialGradient(midX + cr * 0.22, midY + cr * 0.22, cr * 0.08, midX, midY, cr * 0.92);
+            cGrad.addColorStop(0, '#02040a');
+            cGrad.addColorStop(0.68, '#0b101d');
+            cGrad.addColorStop(1, '#3b4250');
             ctx.fillStyle = cGrad;
             ctx.beginPath();
-            ctx.ellipse(midX, midY, cr * 0.84, cr * 0.64, 0, 0, Math.PI * 2);
+            ctx.ellipse(midX, midY, cr * 0.88, cr * 0.7, 0, 0, Math.PI * 2);
             ctx.fill();
           } else if (cell === 'E' && !collectedGems.has(x + ',' + y)) {
-            // 脈打つエネルギー結晶
+            // 脈打つ月面鉱物サンプル結晶
             ctx.save();
             ctx.translate(midX, midY - pulse * 2.5);
             ctx.fillStyle = '#fbbf24';
             ctx.shadowColor = '#fbbf24';
-            ctx.shadowBlur = 8 + pulse * 10;
-            const r = cellSize * (0.19 + pulse * 0.03);
+            ctx.shadowBlur = 10 + pulse * 10;
+            const r = cellSize * (0.2 + pulse * 0.03);
             ctx.beginPath();
             ctx.moveTo(0, -r);
             ctx.lineTo(r * 0.85, 0);
@@ -1942,19 +1987,19 @@
         }
       }
 
-      // ローバーのタイヤ跡（月面の砂に残る轍！）
+      // ローバーのタイヤ跡（月面の灰色の砂にクッキリ残る2本のトレッド跡！）
       if (tracks.length > 0) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-        ctx.lineWidth = Math.max(2, cellSize * 0.07);
-        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(15, 18, 25, 0.52)';
+        ctx.lineWidth = Math.max(2.5, cellSize * 0.08);
+        ctx.setLineDash([3, 3]);
         for (const tr of tracks) {
           const p0x = offX + (tr.x0 + 0.5) * cellSize;
           const p0y = offY + (tr.y0 + 0.5) * cellSize;
           const p1x = offX + (tr.x1 + 0.5) * cellSize;
           const p1y = offY + (tr.y1 + 0.5) * cellSize;
           const horiz = Math.abs(p1x - p0x) > Math.abs(p1y - p0y);
-          const d = cellSize * 0.2;
+          const d = cellSize * 0.25;
           ctx.beginPath();
           if (horiz) {
             ctx.moveTo(p0x, p0y - d); ctx.lineTo(p1x, p1y - d);
@@ -1968,17 +2013,25 @@
         ctx.restore();
       }
 
-      // ローバー描画（ヘッドライト＋金属感＋ジャンプ時の影＆浮き上がり！）
+      // =====================================================
+      // 本格6輪月面探査ローバー描画（NASA / JAXAモデル風！）
+      // =====================================================
       const rx = offX + (rover.drawX + 0.5) * cellSize;
       const ry = offY + (rover.drawY + 0.5) * cellSize;
-      const s = cellSize * 0.34;
+      const s = cellSize * 0.36;
       const jumpH = rover.drawJump || 0;
 
-      // 影（接地時はうっすら、ジャンプ時は大きく離れる）
+      // 太陽光によるクッキリした影（ジャンプ時は大きく離れる）
       ctx.save();
-      ctx.fillStyle = `rgba(0, 0, 0, ${jumpH > 0.02 ? (0.44 * (1 - jumpH * 0.3)) : 0.32})`;
+      ctx.fillStyle = `rgba(0, 0, 0, ${jumpH > 0.02 ? (0.48 * (1 - jumpH * 0.35)) : 0.45})`;
       ctx.beginPath();
-      ctx.ellipse(rx + 3, ry + s * (jumpH > 0.02 ? 0.55 : 0.25), s * (0.9 - jumpH * 0.2), s * (0.62 - jumpH * 0.15), 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        rx + s * (0.22 + jumpH * 0.35),
+        ry + s * (0.22 + jumpH * 0.55),
+        s * (1.02 - jumpH * 0.18),
+        s * (0.78 - jumpH * 0.16),
+        0, 0, Math.PI * 2
+      );
       ctx.fill();
       ctx.restore();
 
@@ -1987,65 +2040,167 @@
       ctx.scale(1 + jumpH * 0.4, 1 + jumpH * 0.4);
       ctx.rotate(rover.drawAngle); // 東(右)が基準(0)
 
-      // 前方ヘッドライト（探査センサー光）
-      const beamGrad = ctx.createLinearGradient(s * 0.7, 0, s * 2.5, 0);
-      beamGrad.addColorStop(0, 'rgba(56, 189, 248, 0.32)');
+      // 1. 前方レーザー測距＆探査ヘッドライト
+      const beamGrad = ctx.createLinearGradient(s * 0.85, 0, s * 2.6, 0);
+      beamGrad.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
       beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
       ctx.fillStyle = beamGrad;
       ctx.beginPath();
-      ctx.moveTo(s * 0.7, -s * 0.35);
-      ctx.lineTo(s * 2.5, -s * 0.95);
-      ctx.lineTo(s * 2.5, s * 0.95);
-      ctx.lineTo(s * 0.7, s * 0.35);
+      ctx.moveTo(s * 0.85, -s * 0.32);
+      ctx.lineTo(s * 2.6, -s * 0.92);
+      ctx.lineTo(s * 2.6, s * 0.92);
+      ctx.lineTo(s * 0.85, s * 0.32);
       ctx.closePath();
       ctx.fill();
 
-      // タイヤ（4輪）
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(-s * 0.78, -s * 0.98, s * 0.58, s * 0.3);
-      ctx.fillRect(s * 0.2, -s * 0.98, s * 0.58, s * 0.3);
-      ctx.fillRect(-s * 0.78, s * 0.68, s * 0.58, s * 0.3);
-      ctx.fillRect(s * 0.2, s * 0.68, s * 0.58, s * 0.3);
+      // ジャンプ中の青いスラスター（逆噴射ガス）炎
+      if (jumpH > 0.05) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(-s * 0.15, 0, s * (0.45 + jumpH * 0.25), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
-      // 本体（金属グラデーション）
-      const bodyGrad = ctx.createLinearGradient(-s, -s, s, s);
-      bodyGrad.addColorStop(0, '#ffffff');
-      bodyGrad.addColorStop(1, '#cbd5e1');
-      ctx.fillStyle = bodyGrad;
+      // 2. ロッカーボギー・サスペンションアーム（金属フレーム）
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = Math.max(1.8, s * 0.11);
+      ctx.beginPath();
+      // 左右のサイドバー
+      ctx.moveTo(-s * 0.78, -s * 0.76); ctx.lineTo(s * 0.72, -s * 0.76);
+      ctx.moveTo(-s * 0.78, s * 0.76);  ctx.lineTo(s * 0.72, s * 0.76);
+      // 車体との接続ストラット
+      ctx.moveTo(-s * 0.65, -s * 0.76); ctx.lineTo(-s * 0.4, -s * 0.45);
+      ctx.moveTo(0, -s * 0.76);         ctx.lineTo(0, -s * 0.48);
+      ctx.moveTo(s * 0.6, -s * 0.76);   ctx.lineTo(s * 0.35, -s * 0.45);
+      ctx.moveTo(-s * 0.65, s * 0.76);  ctx.lineTo(-s * 0.4, s * 0.45);
+      ctx.moveTo(0, s * 0.76);          ctx.lineTo(0, s * 0.48);
+      ctx.moveTo(s * 0.6, s * 0.76);    ctx.lineTo(s * 0.35, s * 0.45);
+      ctx.stroke();
+
+      // 3. 6輪のゴツい金属メッシュタイヤ（トレッド溝入り）
+      const wheelXs = [-s * 0.72, -s * 0.02, s * 0.64];
+      const wheelYs = [-s * 0.96, s * 0.64];
+      const wW = s * 0.42, wH = s * 0.32;
+      for (const wy of wheelYs) {
+        for (const wx of wheelXs) {
+          ctx.fillStyle = '#1e293b';
+          drawRoundRect(ctx, wx - wW / 2, wy, wW, wH, 2.5);
+          ctx.fill();
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          // タイヤの金属トレッド溝
+          ctx.strokeStyle = '#64748b';
+          ctx.beginPath();
+          ctx.moveTo(wx - wW * 0.2, wy + 1); ctx.lineTo(wx - wW * 0.2, wy + wH - 1);
+          ctx.moveTo(wx + wW * 0.2, wy + 1); ctx.lineTo(wx + wW * 0.2, wy + wH - 1);
+          ctx.stroke();
+        }
+      }
+
+      // 4. 金色の断熱材（MLI：サーマルブランケット）メインシャーシ
+      const mliGrad = ctx.createLinearGradient(-s * 0.75, -s * 0.55, s * 0.65, s * 0.55);
+      mliGrad.addColorStop(0, '#fde047');
+      mliGrad.addColorStop(0.5, '#d97706');
+      mliGrad.addColorStop(1, '#92400e');
+      ctx.fillStyle = mliGrad;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.2;
+      drawRoundRect(ctx, -s * 0.78, -s * 0.54, s * 1.48, s * 1.08, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // 5. 白い耐熱トップデッキ（JAXA/NASA機体風）
+      const deckGrad = ctx.createLinearGradient(-s * 0.6, -s * 0.4, s * 0.6, s * 0.4);
+      deckGrad.addColorStop(0, '#ffffff');
+      deckGrad.addColorStop(1, '#cbd5e1');
+      ctx.fillStyle = deckGrad;
+      drawRoundRect(ctx, -s * 0.66, -s * 0.42, s * 1.24, s * 0.84, 4);
+      ctx.fill();
+
+      // 6. 後部ソーラーパネル（細かい太陽電池セル格子入り）
+      ctx.fillStyle = '#172554';
+      ctx.fillRect(-s * 0.62, -s * 0.36, s * 0.76, s * 0.72);
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      drawRoundRect(ctx, -s * 0.85, -s * 0.7, s * 1.7, s * 1.4, 7);
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(-s * 0.62, -s * 0.36, s * 0.76, s * 0.72);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.37, -s * 0.36); ctx.lineTo(-s * 0.37, s * 0.36);
+      ctx.moveTo(-s * 0.12, -s * 0.36); ctx.lineTo(-s * 0.12, s * 0.36);
+      ctx.moveTo(-s * 0.62, 0); ctx.lineTo(s * 0.14, 0);
+      ctx.stroke();
+
+      // 7. ハイゲイン・パラボラアンテナ（地球と通信する白いディッシュ）
+      const dishWobble = Math.sin(now * 0.003) * 0.12;
+      ctx.save();
+      ctx.translate(-s * 0.42, -s * 0.24);
+      ctx.rotate(dishWobble);
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.26, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-
-      // ソーラーパネル（格子線入り）
-      ctx.fillStyle = '#1e3a8a';
-      ctx.fillRect(-s * 0.65, -s * 0.45, s * 0.82, s * 0.9);
-      ctx.strokeStyle = '#60a5fa';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(-s * 0.65, -s * 0.45, s * 0.82, s * 0.9);
+      ctx.fillStyle = Math.floor(now / 420) % 2 === 0 ? '#ef4444' : '#7f1d1d';
       ctx.beginPath();
-      ctx.moveTo(-s * 0.24, -s * 0.45); ctx.lineTo(-s * 0.24, s * 0.45);
-      ctx.moveTo(-s * 0.65, 0); ctx.lineTo(s * 0.17, 0);
-      ctx.stroke();
+      ctx.arc(0, 0, s * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
-      // カメラ＆点滅する通信LED
+      // 8. 前方ステレオカメラマスト（2つの光学レンズ＋進行方向ガイド）
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.2;
+      drawRoundRect(ctx, s * 0.24, -s * 0.34, s * 0.46, s * 0.68, 3);
+      ctx.fill();
+      ctx.stroke();
+      // 2つのカメラレンズ
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(s * 0.28, -s * 0.45, s * 0.35, s * 0.9);
-      ctx.fillStyle = Math.floor(now / 450) % 2 === 0 ? '#34d399' : '#059669';
-      ctx.beginPath();
-      ctx.arc(-s * 0.5, -s * 0.55, Math.max(2, s * 0.12), 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(s * 0.56, -s * 0.26, s * 0.14, s * 0.2);
+      ctx.fillRect(s * 0.56, s * 0.06, s * 0.14, s * 0.2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(s * 0.63, -s * 0.22, s * 0.06, s * 0.12);
+      ctx.fillRect(s * 0.63, s * 0.1, s * 0.06, s * 0.12);
 
-      // 進行方向矢印
+      // 前方ナビゲーション矢印（小学生にも向きが一目でわかる緑ガイド）
       ctx.fillStyle = '#34d399';
       ctx.beginPath();
       ctx.moveTo(s * 1.18, 0);
-      ctx.lineTo(s * 0.72, -s * 0.38);
-      ctx.lineTo(s * 0.72, s * 0.38);
+      ctx.lineTo(s * 0.82, -s * 0.28);
+      ctx.lineTo(s * 0.82, s * 0.28);
       ctx.closePath();
       ctx.fill();
 
+      ctx.restore();
+
+      // 管制室テレメトリHUD（画面の四隅にリアルタイム座標・方角を表示！）
+      const hdgLabels = ['000°N', '090°E', '180°S', '270°W'];
+      ctx.save();
+      ctx.font = 'bold 11px monospace';
+      // 左上：LIVEカメラ表示
+      ctx.fillStyle = Math.floor(now / 600) % 2 === 0 ? '#ef4444' : '#7f1d1d';
+      ctx.beginPath();
+      ctx.arc(16, 11, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+      ctx.textAlign = 'left';
+      ctx.fillText('LIVE  LUNAR-ORBITER CAM', 25, 14);
+      // 右上：重力表示
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.fillText('GRAV: 1.62m/s² (1/6G)', CW - 12, 14);
+      // 下部：現在座標＆方角
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.9)';
+      ctx.fillText(`ROVER POS:(${rover.x + 1}, ${rover.y + 1})  HDG:${hdgLabels[rover.dir] || '090°E'}`, 12, CH - 5);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.85)';
+      ctx.fillText('LINK: 384,400km', CW - 12, CH - 5);
       ctx.restore();
 
       // パーティクル＆衝撃波リング描画
