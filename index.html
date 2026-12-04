@@ -815,8 +815,9 @@
       <div class="info-box">
         <strong>💡 あそびかた</strong><br>
         ① <strong>⬆️すすむ / 🦘ジャンプ / ↩️ひだり / ↪️みぎ</strong> を順番にならべる<br>
-        ② <strong>🦘ジャンプ</strong>は月の弱い重力を活かして、岩🪨や穴🕳️を<strong>2マス先へ飛びこえる！</strong><br>
-        ③ マップにある<strong>✨結晶をぜんぶ回収</strong>するとゴールの🔒カギが開くよ！
+        ② <strong>🕳️クレーター（穴）</strong>は<strong>🦘ジャンプで飛びこせる！</strong><br>
+        ③ <strong>🪨岩</strong>は高すぎて飛びこせないから、よけて進もう！<br>
+        ④ マップにある<strong>✨結晶をぜんぶ回収</strong>するとゴールの🔒カギが開くよ！
       </div>
 
       <div class="status-msg" id="stageLoadMsg"></div>
@@ -954,8 +955,8 @@
 
         <div class="editor-right">
           <div class="palette-row" id="edPalette">
-            <button class="pal-btn active" data-tile="R" onclick="selectTile('R')">🪨 岩</button>
-            <button class="pal-btn" data-tile="C" onclick="selectTile('C')">🕳️ 穴</button>
+            <button class="pal-btn active" data-tile="R" onclick="selectTile('R')">🪨 岩(とべない)</button>
+            <button class="pal-btn" data-tile="C" onclick="selectTile('C')">🕳️ 穴(とべる)</button>
             <button class="pal-btn" data-tile="E" onclick="selectTile('E')">✨ 結晶</button>
             <button class="pal-btn" data-tile="S" onclick="selectTile('S')">🚀 スタート</button>
             <button class="pal-btn" data-tile="G" onclick="selectTile('G')">💎 ゴール</button>
@@ -1174,10 +1175,10 @@
 
     const DEFAULT_STAGES = [
       { id: 1, name: 'はじめての月面たんさ', diff: '★☆☆ かんたん', par: 3, dir: 'E', grid: ['.....', '.....', '.S..G', '.....', '.....'] },
-      { id: 2, name: 'ジャンプで岩をとびこえろ', diff: '★☆☆ かんたん', par: 6, dir: 'N', grid: ['....G', '..R..', '..E..', '..R..', '..S..'] },
-      { id: 3, name: 'クレーターのあいだをぬけろ', diff: '★★☆ ふつう', par: 8, dir: 'E', grid: ['.C..G', '.C.R.', 'S..E.', '.R.C.', '.....'] },
+      { id: 2, name: 'ジャンプで穴をとびこえろ', diff: '★☆☆ かんたん', par: 4, dir: 'N', grid: ['....G', '..C..', '..E..', '..C..', '..S..'] },
+      { id: 3, name: '岩をよけて穴をとびこえろ', diff: '★★☆ ふつう', par: 10, dir: 'E', grid: ['.C..G', '.C.R.', 'S..E.', '.R.C.', '.....'] },
       { id: 4, name: 'エネルギー回収ミッション', diff: '★★☆ ふつう', par: 9, dir: 'N', grid: ['G....', '.RRR.', 'E..E.', '.C.R.', '..S..'] },
-      { id: 5, name: '月面大迷路チャレンジ', diff: '★★★ むずかしい', par: 10, dir: 'E', grid: ['S.R..G', '..RE.C', 'E...R.', '.CR...', '.RR...', '....C.'] }
+      { id: 5, name: '月面大迷路チャレンジ', diff: '★★★ むずかしい', par: 11, dir: 'E', grid: ['S.R..G', '..RE.C', 'E...R.', '.CR...', '.RR...', '....C.'] }
     ];
 
     let stages = [];
@@ -1623,6 +1624,19 @@
           const cell = gridData[ny][nx];
           const fromX = rover.x, fromY = rover.y;
           if (cmd === 'J') {
+            // ジャンプ途中の1マス目に「岩(R)」があると高すぎて飛びこせない！
+            const midX = rover.x + DX[rover.dir];
+            const midY = rover.y + DY[rover.dir];
+            if (gridData[midY][midX] === 'R') {
+              sfx.jump();
+              spawnParticles(fromX, fromY, '#94a3b8', 8, 70);
+              await animateRover(fromX, fromY, (fromX + midX) / 2, (fromY + midY) / 2, rover.drawAngle, rover.drawAngle, 220, true);
+              sfx.fail();
+              shakeUntil = performance.now() + 360;
+              spawnParticles(midX, midY, ['#f87171', '#fbbf24', '#94a3b8'], 24, 170);
+              showOverlay('🪨 岩が高すぎてジャンプできない！', '岩は飛びこせないから、よけて進もう！（🕳️穴ならジャンプで飛びこせるよ）', true);
+              return;
+            }
             sfx.jump();
             spawnParticles(fromX, fromY, '#94a3b8', 8, 70); // 離陸時の月面砂埃
             await animateRover(fromX, fromY, nx, ny, rover.drawAngle, rover.drawAngle, 440, true);
@@ -1639,14 +1653,14 @@
             sfx.fail();
             shakeUntil = performance.now() + 360;
             spawnParticles(nx, ny, ['#f87171', '#fbbf24', '#94a3b8'], 24, 170);
-            showOverlay('🪨 ガシャン！岩にぶつかった！', '岩をよけるか、🦘ジャンプで飛びこえてみよう！', true);
+            showOverlay('🪨 ガシャン！岩にぶつかった！', '岩はジャンプでも越えられないよ！よけて進むルートを考えよう！', true);
             return;
           }
           if (cell === 'C') {
             sfx.fail();
             shakeUntil = performance.now() + 360;
             spawnParticles(nx, ny, ['#94a3b8', '#475569'], 20, 140);
-            showOverlay('🕳️ クレーターに落ちた！', '穴をよけるか、🦘ジャンプで飛びこえてみよう！', true);
+            showOverlay('🕳️ クレーターに落ちた！', '穴は🦘ジャンプで飛びこせるよ！プログラムを直してみよう！', true);
             return;
           }
           if (cell === 'E') {
@@ -2717,6 +2731,10 @@
           const [cx, cy] = q.shift();
           for (let d = 0; d < 4; d++) {
             for (const stepDist of [1, 2]) {
+              if (stepDist === 2) {
+                const mx = cx + DX[d], my = cy + DY[d];
+                if (mx < 0 || mx >= edSize || my < 0 || my >= edSize || edGrid[my][mx] === 'R') continue;
+              }
               const nx = cx + DX[d] * stepDist, ny = cy + DY[d] * stepDist;
               if (nx >= 0 && nx < edSize && ny >= 0 && ny < edSize) {
                 const cell = edGrid[ny][nx];
@@ -2746,8 +2764,13 @@
         if (cur.x === gx && cur.y === gy && cur.mask === fullMask) return cur.steps;
         if (cur.steps >= 50) continue;
 
-        // 1. まえにすすむ(1マス) / ジャンプ(2マス)
+        // 1. まえにすすむ(1マス) / ジャンプ(2マス・途中に岩Rがあると不可、穴Cなら飛びこせる)
         for (const stepDist of [1, 2]) {
+          if (stepDist === 2) {
+            const mx = cur.x + DX[cur.d];
+            const my = cur.y + DY[cur.d];
+            if (mx < 0 || mx >= edSize || my < 0 || my >= edSize || edGrid[my][mx] === 'R') continue;
+          }
           const nx = cur.x + DX[cur.d] * stepDist;
           const ny = cur.y + DY[cur.d] * stepDist;
           if (nx >= 0 && nx < edSize && ny >= 0 && ny < edSize) {
