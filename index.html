@@ -821,6 +821,58 @@
 
     .num-btn:active { background: var(--accent-cyan); color: #0f172a; transform: scale(0.95); }
     .num-btn.sub { font-size: 0.9rem; background: rgba(255, 255, 255, 0.08); }
+
+    /* 呼び込み用デモモード演出 */
+    @keyframes demoPulse {
+      0%, 100% { box-shadow: 0 0 14px rgba(251, 191, 36, 0.55); transform: scale(1); }
+      50% { box-shadow: 0 0 28px rgba(56, 189, 248, 0.85); transform: scale(1.015); }
+    }
+
+    .demo-banner {
+      display: none;
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1002;
+      width: min(92vw, 720px);
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 58, 138, 0.95));
+      border: 2px solid #fbbf24;
+      border-radius: 16px;
+      padding: 10px 18px;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .demo-banner.show {
+      display: block;
+      animation: demoPulse 1.8s ease-in-out infinite;
+    }
+
+    .demo-banner-main {
+      font-size: 1.12rem;
+      font-weight: 900;
+      color: #fde047;
+      letter-spacing: 0.03em;
+    }
+
+    .demo-banner-sub {
+      font-size: 0.82rem;
+      color: #e0f2fe;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .demo-tap-catcher {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 1001;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .demo-tap-catcher.show { display: block; }
   </style>
 </head>
 <body>
@@ -828,11 +880,19 @@
   <div class="topbar">
     <div class="brand">🛰️ 月面コマンド送信ミッション</div>
     <div class="top-actions">
+      <button class="icon-btn" onclick="startDemoMode()">🎬 デモ</button>
       <button class="icon-btn" id="btnBgm" onclick="toggleBgm()">🎵 BGM ON</button>
       <button class="icon-btn" id="btnSound" onclick="toggleSound()">🔊 効果音ON</button>
       <button class="icon-btn" onclick="openEditor()">🛠️ ステージ作成</button>
       <button class="icon-btn" onclick="openRanking()">🏆 ランキング</button>
     </div>
+  </div>
+
+  <!-- 呼び込み用デモモードのバナー＆全面タップ解除 -->
+  <div id="demoTapCatcher" class="demo-tap-catcher" onclick="stopDemoMode()"></div>
+  <div id="demoBanner" class="demo-banner" onclick="stopDemoMode()">
+    <div class="demo-banner-main">🌕 月面探査ロボットをあやつろう！ 画面をタップしてスタート！</div>
+    <div class="demo-banner-sub">🎬 デモプレイ中 — だれでも無料で遊べるよ！（タッチするとすぐ始まります）</div>
   </div>
 
   <!-- タイトル・ステージ選択画面 -->
@@ -1880,6 +1940,9 @@
 
     function onStageClear() {
       isRunning = false;
+      if (isDemoMode) {
+        return;
+      }
       if (isTestPlay) {
         showOverlay('🎉 テストプレイ成功！', `使った命令：${commands.length}個！このまま保存できます`, false);
         setTimeout(() => {
@@ -3089,6 +3152,167 @@
       }
     }
 
+    // =========================================
+    // 呼び込み用デモモード（自動プレイ＆放置で自動起動）
+    // =========================================
+    let isDemoMode = false;
+    let demoSessionId = 0;
+    let demoStageCursor = 1; // 見栄えのいいステージ2（ジャンプ＆結晶あり）から開始
+    let idleTimer = null;
+    const IDLE_AUTO_DEMO_MS = 60000; // タイトル画面で60秒放置すると自動でデモ開始
+
+    // 任意のステージの最短クリア手順（コマンド配列）をBFSで自動計算
+    function solveStageCommands(st) {
+      const grid = st.grid.map(r => r.split(''));
+      const rows = grid.length;
+      const cols = grid[0].length;
+      let sx = -1, sy = -1, gx = -1, gy = -1;
+      const gemIndex = {};
+      let gemCount = 0;
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const t = grid[y][x];
+          if (t === 'S') { sx = x; sy = y; }
+          else if (t === 'G') { gx = x; gy = y; }
+          else if (t === 'E') { gemIndex[`${x},${y}`] = gemCount++; }
+        }
+      }
+      if (sx < 0 || gx < 0 || gemCount > 8) return null;
+
+      const startDir = DIR_MAP[st.dir] ?? 1;
+      const fullMask = (1 << gemCount) - 1;
+      const visited = new Set();
+      const queue = [{ x: sx, y: sy, d: startDir, mask: 0, path: [] }];
+      visited.add(`${sx},${sy},${startDir},0`);
+
+      let head = 0;
+      while (head < queue.length) {
+        const cur = queue[head++];
+        if (cur.x === gx && cur.y === gy && cur.mask === fullMask) return cur.path;
+        if (cur.path.length >= 40) continue;
+
+        for (const stepDist of [1, 2]) {
+          if (stepDist === 2) {
+            const mx = cur.x + DX[cur.d], my = cur.y + DY[cur.d];
+            if (mx < 0 || mx >= cols || my < 0 || my >= rows || grid[my][mx] === 'R') continue;
+          }
+          const nx = cur.x + DX[cur.d] * stepDist;
+          const ny = cur.y + DY[cur.d] * stepDist;
+          if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) {
+            const cell = grid[ny][nx];
+            if (cell !== 'R' && cell !== 'C' && !(cell === 'G' && cur.mask !== fullMask)) {
+              let nmask = cur.mask;
+              const gIdx = gemIndex[`${nx},${ny}`];
+              if (gIdx !== undefined) nmask |= (1 << gIdx);
+              const k = `${nx},${ny},${cur.d},${nmask}`;
+              if (!visited.has(k)) {
+                visited.add(k);
+                queue.push({
+                  x: nx, y: ny, d: cur.d, mask: nmask,
+                  path: cur.path.concat(stepDist === 2 ? 'J' : 'F')
+                });
+              }
+            }
+          }
+        }
+        const turns = [
+          { nd: (cur.d + 3) % 4, cmd: 'L' },
+          { nd: (cur.d + 1) % 4, cmd: 'R' }
+        ];
+        for (const tr of turns) {
+          const k = `${cur.x},${cur.y},${tr.nd},${cur.mask}`;
+          if (!visited.has(k)) {
+            visited.add(k);
+            queue.push({ x: cur.x, y: cur.y, d: tr.nd, mask: cur.mask, path: cur.path.concat(tr.cmd) });
+          }
+        }
+      }
+      return null;
+    }
+
+    async function startDemoMode() {
+      if (isDemoMode || !stages || stages.length === 0) return;
+      isDemoMode = true;
+      const mySession = ++demoSessionId;
+      clearIdleTimer();
+
+      document.getElementById('demoBanner').classList.add('show');
+      document.getElementById('demoTapCatcher').classList.add('show');
+
+      while (isDemoMode && demoSessionId === mySession) {
+        const idx = demoStageCursor % stages.length;
+        demoStageCursor++;
+        const st = stages[idx];
+        const plan = solveStageCommands(st);
+        if (!plan || plan.length === 0) {
+          await waitMs(300);
+          continue;
+        }
+
+        openStage(idx);
+        setControlsEnabled(false);
+        await waitMs(1350);
+        if (!isDemoMode || demoSessionId !== mySession) break;
+
+        // 命令を1つずつ自動でポチポチ並べて、通りがかりの子にも遊び方を見せる！
+        for (const c of plan) {
+          if (!isDemoMode || demoSessionId !== mySession) break;
+          commands.push(c);
+          sfx.add();
+          renderProgramSlots();
+          await waitMs(180);
+        }
+        if (!isDemoMode || demoSessionId !== mySession) break;
+
+        await waitMs(550);
+        if (!isDemoMode || demoSessionId !== mySession) break;
+
+        // 自動送信＆実行（クリア花火まで再生！）
+        await sendProgram();
+        if (!isDemoMode || demoSessionId !== mySession) break;
+
+        await waitMs(1400);
+      }
+    }
+
+    function stopDemoMode() {
+      if (!isDemoMode) return;
+      isDemoMode = false;
+      demoSessionId++;
+      isRunning = false;
+      hideOverlay();
+      document.getElementById('demoBanner').classList.remove('show');
+      document.getElementById('demoTapCatcher').classList.remove('show');
+      showScreen('screenTitle');
+      resetIdleTimer();
+    }
+
+    function clearIdleTimer() {
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+    }
+
+    function resetIdleTimer() {
+      clearIdleTimer();
+      if (isDemoMode) return;
+      idleTimer = setTimeout(() => {
+        const titleActive = document.getElementById('screenTitle').classList.contains('active');
+        const passOpen = document.getElementById('passModal').classList.contains('show');
+        if (titleActive && !passOpen && !isDemoMode && stages.length > 0) {
+          startDemoMode();
+        }
+      }, IDLE_AUTO_DEMO_MS);
+    }
+
+    ['pointerdown', 'touchstart', 'keydown'].forEach(ev => {
+      window.addEventListener(ev, () => {
+        if (!isDemoMode) resetIdleTimer();
+      }, { passive: true });
+    });
+
     // PWA Service Worker 登録（GitHub Pages等のHTTPS環境でオフライン動作を有効化）
     if (!isGasEnv && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       window.addEventListener('load', () => {
@@ -3098,6 +3322,7 @@
 
     // 初期化
     loadStages();
+    resetIdleTimer();
   </script>
 </body>
 </html>
